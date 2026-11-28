@@ -369,10 +369,15 @@ drop_google_installer() {
 # di framework EvoX hanya mencatat peringatan bila layanan Game Space tidak ada, dan menu Game Space
 # di Setelan tersembunyi sendiri (GameSpaceController -> UNSUPPORTED_ON_DEVICE).
 # GAMESPACE=1 = tetap dipasang.
-EVO_PKGS_MK=vendor/evolution/config/evolution.mk
+# vendor_evolution di-checkout ke vendor/lineage (manifest EvoX), bukan vendor/evolution.
+EVO_VENDOR_DIR=vendor/lineage
+EVO_PKGS_MK=$EVO_VENDOR_DIR/config/evolution.mk
 drop_gamespace() {
     [ "${GAMESPACE:-0}" = 1 ] && return 0
-    [ -f "$EVO_PKGS_MK" ] || return 0
+    if ! [ -f "$EVO_PKGS_MK" ]; then
+        err "Game Space tidak dibuang: $EVO_PKGS_MK tidak ada (susunan source EvoX berubah)"
+        return 0
+    fi
     if grep -q '^[[:space:]]*GameSpace[[:space:]]*\\$' "$EVO_PKGS_MK"; then
         sed -i '/^[[:space:]]*GameSpace[[:space:]]*\\$/d' "$EVO_PKGS_MK"
         info "Tambalan: Game Space bawaan dibuang, mode game diurus Ingres Parts"
@@ -397,7 +402,7 @@ unpatch_source() {
     git -C hardware/qcom-caf/sm8450/display checkout -q -- composer/hwc_display.cpp 2>/dev/null || true
     git -C vendor/xiaomi/gamekey checkout -q -- third_party/rust daemon/src 2>/dev/null || true
     git -C packages/resources/apps checkout -q -- res/values/strings.xml 2>/dev/null || true
-    git -C vendor/evolution checkout -q -- config/evolution.mk 2>/dev/null || true
+    git -C "$EVO_VENDOR_DIR" checkout -q -- config/evolution.mk 2>/dev/null || true
     if [ -f "$L3_PATCH" ] && git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null; then
         git -C "$L3_DIR" apply -R "$L3_PATCH" || true
     fi
