@@ -25,6 +25,8 @@
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
 #   GAMESPACE=1        tetap pasang Game Space bawaan EvoX (default: dibuang, mode game
 #                      diurus Ingres Parts)
+#   GAME_DASHBOARD=1   build GApps tetap memasang Game Dashboard Google (ikon stik di game;
+#                      default: dibuang)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
@@ -107,7 +109,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -387,6 +389,23 @@ drop_gamespace() {
     return 0
 }
 
+# Game Dashboard Google (ikon stik di kanan atas saat main game, dari GMS). Pengaturnya
+# (GameServiceController di GameManagerService) hanya dibuat bila ada fitur sistem
+# android.software.game_service, yang dipasang modul game_service dari vendor/gms. Modul itu dibuang,
+# mode game diurus Ingres Parts (Game Toolbox). GAME_DASHBOARD=1 = tetap dipasang.
+GMS_PRODUCT_MK=vendor/gms/product/blobs/product_blobs.mk
+drop_game_dashboard() {
+    [ "${GAME_DASHBOARD:-0}" = 1 ] && return 0
+    [ -f "$GMS_PRODUCT_MK" ] || return 0   # build vanilla: tidak ada GMS
+    if grep -q '^[[:space:]]*game_service[[:space:]]*\\$' "$GMS_PRODUCT_MK"; then
+        sed -i '/^[[:space:]]*game_service[[:space:]]*\\$/d' "$GMS_PRODUCT_MK"
+        info "Tambalan: Game Dashboard Google dibuang (ikon stik di game)"
+    elif grep -qw 'game_service' "$GMS_PRODUCT_MK"; then
+        err "Game Dashboard tidak bisa dibuang otomatis (susunan $GMS_PRODUCT_MK berubah), dilewati"
+    fi
+    return 0
+}
+
 unpatch_source() {
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -403,6 +422,7 @@ unpatch_source() {
     git -C vendor/xiaomi/gamekey checkout -q -- third_party/rust daemon/src 2>/dev/null || true
     git -C packages/resources/apps checkout -q -- res/values/strings.xml 2>/dev/null || true
     git -C "$EVO_VENDOR_DIR" checkout -q -- config/evolution.mk 2>/dev/null || true
+    git -C vendor/gms checkout -q -- product/blobs/product_blobs.mk 2>/dev/null || true
     if [ -f "$L3_PATCH" ] && git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null; then
         git -C "$L3_DIR" apply -R "$L3_PATCH" || true
     fi
@@ -555,6 +575,7 @@ patch_source() {
     fix_ambient_streaming
     fix_omnijaws_strings
     drop_gamespace
+    drop_game_dashboard
 }
 
 # ------------------------------------------------------------------ sync
