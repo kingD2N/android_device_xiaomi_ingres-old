@@ -11,6 +11,9 @@
 #   bash build-evox.sh bersih ~/aospa   # hapus source ROM lain / folder lama
 #   bash build-evox.sh reset-ingres     # hapus repo ingres/xiaomi lama lalu sync ulang
 #
+# Hanya satu build/sync yang boleh jalan. Kalau masih ada yang berjalan, perintah
+# baru langsung ditolak sebelum source disentuh (lihat progres: status).
+#
 # Pengaturan (opsional, isi sebelum perintah, contoh: GAPPS=0 bash build-evox.sh):
 #   SRC=~/evox         folder source
 #   JOBS=<angka>       jumlah job build (default: otomatis dari CPU & RAM)
@@ -102,9 +105,51 @@ if [ "$CMD" = "bersih" ]; then
     exit 0
 fi
 
+# ------------------------------------- satu build/sync per source, tidak boleh dobel
+# Menu kedua yang dijalankan saat build pertama masih jalan sempat mengembalikan
+# source ke versi asli (unpatch + repo sync) tepat ketika build pertama membaca
+# konfigurasi -> tambalan (Game Space / Game Dashboard dibuang) tidak ikut ke ROM.
+# Cek sesi byobu di bawah tidak menolong kalau menu dibuka dari dalam byobu, jadi
+# pengecekan ini dilakukan sebelum source atau out/ disentuh.
+PIDFILE="$HOME/.build-$ROM.pid"
+
+busy_reason() {   # cetak alasan & return 0 kalau ada build/sync lain yang masih jalan
+    local pid
+    pid=$(cat "$PIDFILE" 2>/dev/null)
+    if [ -n "$pid" ] && [ "$pid" != "$$" ] && kill -0 "$pid" 2>/dev/null \
+        && grep -qa "build-$ROM\.sh" "/proc/$pid/cmdline" 2>/dev/null; then
+        echo "build-$ROM.sh masih berjalan (PID $pid)"
+        return 0
+    fi
+    # build Android yang dimulai dengan cara lain tetap memegang out/.lock (flock Soong)
+    if [ -e "$SRC/out/.lock" ] && command -v flock >/dev/null 2>&1 \
+        && ! flock -n "$SRC/out/.lock" true 2>/dev/null; then
+        echo "build Android masih berjalan (out/.lock sedang dipakai)"
+        return 0
+    fi
+    return 1
+}
+
+ensure_idle() {
+    local why
+    why=$(busy_reason) || return 0
+    err "Dibatalkan: $why."
+    echo "   Source tidak disentuh, build yang sedang jalan tetap aman."
+    echo "   Lihat progres: menu perintah 3 (atau: bash $SCRIPT status)"
+    echo "   Jalankan lagi setelah build itu selesai."
+    exit 1
+}
+
+claim_source() {
+    ensure_idle
+    echo $$ > "$PIDFILE"
+    trap '[ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE"' EXIT
+}
+
 # ------------------------------------------- selalu jalan di dalam byobu
 if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" != "reset-ingres" ]; then
     command -v byobu >/dev/null || { err "byobu tidak ada di server"; exit 1; }
+    case "$CMD" in all|sync|build) ensure_idle ;; esac
     if byobu ls 2>/dev/null | grep -q "^$SESSION"; then
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
@@ -900,6 +945,9 @@ do_upload() {
 }
 
 # ------------------------------------------------------------------ main
+case "$CMD" in
+    all|sync|build|reset-ingres|clean) claim_source ;;
+esac
 case "$CMD" in
     all)   check_tools; do_sync; do_build ;;
     sync)  check_tools; do_sync ;;
