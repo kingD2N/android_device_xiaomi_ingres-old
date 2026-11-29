@@ -6,6 +6,7 @@
 #   bash build-evox.sh sync       # hanya sync source
 #   bash build-evox.sh build      # hanya build (lanjut dari build sebelumnya)
 #   bash build-evox.sh status     # lihat progres build yang sedang jalan
+#   (kernel hasil build dicek otomatis di akhir build; cek manual: menu server pilihan v)
 #   bash build-evox.sh upload     # upload ulang isi ~/hasil-evox ke GoFile
 #   bash build-evox.sh clean      # hapus hasil build lama (out/) lalu berhenti
 #   bash build-evox.sh bersih ~/aospa   # hapus source ROM lain / folder lama
@@ -50,6 +51,7 @@ SESSION="evox"
 LOG="$HOME/build-evox.log"
 MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb/local_manifests/evox.xml"
 HASIL_DIR="$HOME/hasil-evox"
+KCEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/cek-kernel.sh"
 KERNEL_PATH="kernel/xiaomi/sm8450"
 KERNEL_LTS_BRANCH="lineageOS-24-A17-LTS"   # percobaan LTS berikutnya (KERNEL_LTS=1)
 KERNEL_LTS_OLD="lineage-24.0-a17-lts"      # nama lama branch yang sama (sync sebelum 29/11/2026)
@@ -870,6 +872,11 @@ do_build() {
     echo "Durasi total: $(( ($(date +%s) - start) / 60 )) menit"
     ok "BUILD BERHASIL"
     ls -lh "$HASIL_DIR"
+    # Cek kernel hasil build: versi, commit source, teks compiler, kunci FCC, zip
+    # (hanya membaca; kalau gagal diunduh, build tetap dianggap selesai).
+    echo
+    info "Cek kernel hasil build"
+    bash <(curl -fsSL "$KCEK_URL?$(date +%s)") "$SRC" || true
     if [ "${GOFILE:-1}" != 0 ]; then
         do_upload || echo "Upload GoFile gagal. Ulangi dengan: bash $SCRIPT upload"
     else
