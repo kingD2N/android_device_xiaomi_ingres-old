@@ -31,10 +31,11 @@
 #   GAME_DASHBOARD=1   build GApps tetap memasang Game Dashboard Google (ikon stik di game;
 #                      default: dibuang)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
-#   KERNEL_LTS=1       kernel LineageOS + LTS Android terbaru (branch
-#                      lineageOS-24-A17-LTS, Linux 5.10.275). Berlaku saat sync (perintah 1/4);
-#                      zip diberi akhiran -KernelLTS-test. Sync berikutnya tanpa KERNEL_LTS=1
-#                      kembali ke kernel biasa.
+#   KERNEL_LTS=1       PERCOBAAN: pakai branch kernel lineageOS-24-A17-LTS untuk menguji
+#                      pembaruan LTS berikutnya sebelum digabung ke lineage-24.0-a17. Kernel
+#                      bawaan (lineage-24.0-a17) sudah Linux 5.10.275, jadi build biasa tidak
+#                      memerlukan opsi ini. Berlaku saat sync (perintah 1/4); zip diberi akhiran
+#                      -KernelLTS-test. Sync berikutnya tanpa KERNEL_LTS=1 kembali ke kernel bawaan.
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -50,7 +51,7 @@ LOG="$HOME/build-evox.log"
 MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb/local_manifests/evox.xml"
 HASIL_DIR="$HOME/hasil-evox"
 KERNEL_PATH="kernel/xiaomi/sm8450"
-KERNEL_LTS_BRANCH="lineageOS-24-A17-LTS"   # LineageOS + LTS terbaru (KERNEL_LTS=1)
+KERNEL_LTS_BRANCH="lineageOS-24-A17-LTS"   # percobaan LTS berikutnya (KERNEL_LTS=1)
 KERNEL_LTS_OLD="lineage-24.0-a17-lts"      # nama lama branch yang sama (sync sebelum 29/11/2026)
 SCRIPT="$(readlink -f "$0")"
 CMD="${1:-all}"
