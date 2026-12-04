@@ -39,7 +39,7 @@
 #                      -KernelLTS-test. Sync berikutnya tanpa KERNEL_LTS=1 kembali ke kernel bawaan.
 #   KERNEL66=1         PERCOBAAN: kernel Linux 6.6 (kleaf, repo kingD2N/Linux_6.6) dibuild di
 #                      dalam source ROM. Saat sync: device ingres branch evox-cnb-6.6, common
-#                      lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6 (+~15 GB). Zip diberi
+#                      lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6.0 (+~15 GB). Zip diberi
 #                      akhiran -Kernel66-test. Sync berikutnya tanpa KERNEL66=1 kembali ke 5.10.
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
@@ -55,7 +55,7 @@ SESSION="evox"
 LOG="$HOME/build-evox.log"
 MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb/local_manifests/evox.xml"
 MANIFEST66_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb-6.6/local_manifests/evox.xml"
-KERNEL66_PATH="kernel/platform/kernel-6.6"
+KERNEL66_PATH="kernel/platform/kernel-6.6.0"
 HASIL_DIR="$HOME/hasil-evox"
 KCEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/cek-kernel.sh"
 KERNEL_PATH="kernel/xiaomi/sm8450"
