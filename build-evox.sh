@@ -41,6 +41,9 @@
 #                      dalam source ROM. Saat sync: device ingres branch evox-cnb-6.6, common
 #                      lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6.0 (+~15 GB). Zip diberi
 #                      akhiran -Kernel66-test. Sync berikutnya tanpa KERNEL66=1 kembali ke 5.10.
+#   KSU=0              kernel 6.6 tanpa root (default KSU=1: KernelSU-Next built-in di kernel GKI,
+#                      zip berakhiran -Kernel66-KSUN-test). KSU_NEXT_REF=<tag/commit> untuk versi
+#                      tertentu (default: tag rilis terbaru). Pasang aplikasi KernelSU-Next versi sama.
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -56,6 +59,8 @@ LOG="$HOME/build-evox.log"
 MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb/local_manifests/evox.xml"
 MANIFEST66_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb-6.6/local_manifests/evox.xml"
 KERNEL66_PATH="kernel/platform/kernel-6.6.0"
+KSU_NEXT_URL="https://github.com/KernelSU-Next/KernelSU-Next"
+KSU_NEXT_CACHE="$HOME/.cache/KernelSU-Next"
 HASIL_DIR="$HOME/hasil-evox"
 KCEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/cek-kernel.sh"
 KERNEL_PATH="kernel/xiaomi/sm8450"
@@ -170,7 +175,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}' KSU='${KSU:-1}' KSU_NEXT_REF='${KSU_NEXT_REF:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -468,6 +473,7 @@ drop_game_dashboard() {
 }
 
 unpatch_source() {
+    unpatch_ksu66
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
@@ -625,7 +631,66 @@ fix_omnijaws_strings() {
     info "Tambalan: string OmniJaws yang belum ada di resources EvoX:$names"
 }
 
+# KernelSU-Next built-in di kernel GKI 6.6 (kernel/common), hanya untuk source kernel 6.6.
+# Disalin (bukan symlink) ke common/drivers/kernelsu supaya ikut sandbox kleaf; versi KSU
+# ditulis langsung di Kbuild karena git tidak terlihat dari dalam sandbox (tanpa itu
+# versinya jatuh ke 1 dan aplikasi menolak kernel). Dibuang lagi sebelum repo sync.
+KSU66_COMMON="$KERNEL66_PATH/common"
+KSU66_INFO=""
+KSU66_APK=""
+unpatch_ksu66() {
+    [ -f "$KSU66_COMMON/drivers/Makefile" ] || return 0
+    git -C "$KSU66_COMMON" checkout -q -- drivers/Makefile drivers/Kconfig 2>/dev/null || true
+    rm -rf "${KSU66_COMMON:?}/drivers/kernelsu"
+}
+fix_ksu66() {
+    KSU66_INFO=""; KSU66_APK=""
+    kernel66_synced || return 0
+    [ -f "$KSU66_COMMON/drivers/Makefile" ] || return 0
+    unpatch_ksu66
+    if [ "${KSU:-1}" != 1 ]; then
+        info "Kernel 6.6: tanpa KernelSU-Next (KSU=0)"
+        return 0
+    fi
+    local ref n d="$KSU_NEXT_CACHE"
+    if [ -d "$d/.git" ]; then
+        git -C "$d" fetch -q --tags --force origin 2>/dev/null || err "KernelSU-Next: gagal update, pakai salinan lama"
+    else
+        mkdir -p "$(dirname "$d")"
+        git clone -q --filter=blob:none "$KSU_NEXT_URL" "$d" \
+            || { err "KernelSU-Next: gagal unduh. Build tanpa root, atau ulangi nanti (KSU=0 untuk melewati)"; exit 1; }
+    fi
+    ref="${KSU_NEXT_REF:-$(git -C "$d" tag --sort=-v:refname | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)}"
+    [ -n "$ref" ] || ref=origin/HEAD
+    git -C "$d" checkout -q --detach "$ref" 2>/dev/null \
+        || { err "KernelSU-Next: versi $ref tidak ada"; exit 1; }
+    n=$(git -C "$d" rev-list --count HEAD)
+    cp -rL "$d/kernel" "$KSU66_COMMON/drivers/kernelsu" || { err "KernelSU-Next: gagal menyalin"; exit 1; }
+    { printf 'KSU_GIT_VERSION := %s\nKSU_GIT_TAG := %s\nKSU_GIT_VERSION_VALID := 1\n' "$n" "$ref"
+      cat "$d/kernel/Kbuild"; } > "$KSU66_COMMON/drivers/kernelsu/Kbuild"
+    printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$KSU66_COMMON/drivers/Makefile"
+    sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' "$KSU66_COMMON/drivers/Kconfig"
+    grep -q 'drivers/kernelsu/Kconfig' "$KSU66_COMMON/drivers/Kconfig" \
+        || { err "KernelSU-Next: gagal menambah Kconfig"; exit 1; }
+    KSU66_INFO="KernelSU-Next $ref (versi $((30000 + n)))"
+    KSU66_APK="KernelSU_Next_${ref}_$((30000 + n))-release.apk"
+    info "Tambalan: $KSU66_INFO built-in di kernel 6.6"
+}
+# Aplikasi KernelSU-Next yang cocok dengan kernel, ikut ke folder hasil + GoFile.
+ksu66_manager() {
+    [ -n "$KSU66_INFO" ] && [ -n "${KSU66_APK:-}" ] || return 0
+    local tag="${KSU66_APK#KernelSU_Next_}"; tag="${tag%%_*}"
+    rm -f "$HASIL_DIR"/KernelSU_Next_*.apk
+    if curl -fsSL -o "$HASIL_DIR/$KSU66_APK" "$KSU_NEXT_URL/releases/download/$tag/$KSU66_APK"; then
+        ok "Aplikasi root: $KSU66_APK (pasang setelah ROM menyala)"
+    else
+        rm -f "$HASIL_DIR/$KSU66_APK"
+        info "Aplikasi KernelSU-Next $tag tidak bisa diunduh otomatis; ambil di $KSU_NEXT_URL/releases"
+    fi
+}
+
 patch_source() {
+    fix_ksu66
     fix_dv_cfg
     fix_aod_fade
     fix_dolby_vision
@@ -900,7 +965,9 @@ do_build() {
     fi
     if kernel66_synced; then
         LTS_TAG="-Kernel66-test"
+        [ -n "$KSU66_INFO" ] && LTS_TAG="-Kernel66-KSUN-test"
         info "Kernel: PERCOBAAN Linux 6.6 kleaf ($(git -C "$KERNEL66_PATH/vendor/qcom/kernel" log -1 --format='%h' 2>/dev/null)), hasil diberi akhiran $LTS_TAG"
+        info "Root: ${KSU66_INFO:-tidak ada (KSU=0)}"
         [ "${KERNEL66:-0}" = 1 ] || info "Source masih kernel 6.6 dari sync sebelumnya; kembali ke 5.10: sync (perintah 4) tanpa KERNEL66=1"
     elif [ "$kb" = "$KERNEL_LTS_BRANCH" ] || [ "$kb" = "$KERNEL_LTS_OLD" ]; then
         LTS_TAG="-KernelLTS-test"
@@ -924,6 +991,7 @@ do_build() {
     done
     echo "Durasi total: $(( ($(date +%s) - start) / 60 )) menit"
     ok "BUILD BERHASIL"
+    ksu66_manager
     ls -lh "$HASIL_DIR"
     # Cek kernel hasil build: versi, commit source, teks compiler, kunci FCC, zip
     # (hanya membaca; kalau gagal diunduh, build tetap dianggap selesai).
@@ -1015,7 +1083,7 @@ except Exception: pass"
 
 do_upload() {
     local files=() f resp link folder token="${GOFILE_TOKEN:-}" linkfile="$HASIL_DIR/link-gofile.txt"
-    for f in "$HASIL_DIR"/*.zip "$HASIL_DIR"/*.sha256 "$HASIL_DIR"/*.img; do
+    for f in "$HASIL_DIR"/*.zip "$HASIL_DIR"/*.sha256 "$HASIL_DIR"/*.img "$HASIL_DIR"/KernelSU_Next_*.apk; do
         [ -f "$f" ] && files+=("$f")
     done
     [ ${#files[@]} -gt 0 ] || { err "Tidak ada file di $HASIL_DIR untuk diupload"; return 1; }
