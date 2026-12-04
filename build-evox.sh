@@ -36,7 +36,7 @@
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   KERNEL_LTS=1       PERCOBAAN: pakai branch kernel lineageOS-24-A17-LTS untuk menguji
 #                      pembaruan LTS berikutnya sebelum digabung ke lineage-24.0-a17. Kernel
-#                      bawaan (lineage-24.0-a17) sudah Linux 5.10.275, jadi build biasa tidak
+#                      bawaan (lineage-24.0-a17) sudah Linux 5.10.276 (rilis final 5.10), jadi build biasa tidak
 #                      memerlukan opsi ini. Berlaku saat sync (perintah 1/4); zip diberi akhiran
 #                      -KernelLTS-test. Sync berikutnya tanpa KERNEL_LTS=1 kembali ke kernel bawaan.
 #   KERNEL66=1         PERCOBAAN: kernel Linux 6.6 (kleaf, repo kingD2N/Linux_6.6) dibuild di
