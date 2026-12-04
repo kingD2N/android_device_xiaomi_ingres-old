@@ -39,6 +39,11 @@ PRODUCT_PACKAGES += \
     NfcResIngres \
     SettingsResIngres
 
+# Galeri bawaan EvoX (Glimpse). EvoX hanya memasangnya di build vanilla;
+# di build GApps ikut dipasang di samping Google Photos.
+PRODUCT_PACKAGES += \
+    Glimpse
+
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
     $(LOCAL_PATH)
