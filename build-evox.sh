@@ -24,6 +24,8 @@
 #   GAPPS=both         build dua-duanya berurutan (GApps lalu vanilla)
 #   PIXEL_LAUNCHER=1   build GApps tetap pakai Pixel Launcher (default: Launcher3,
 #                      supaya fitur geser ke atas -> gelembung aplikasi ikut)
+#   RECENTS_SCREENSHOT=1  tombol Screenshot asli di Recents (default: diganti "Hapus semua";
+#                      screenshot tetap ada di menu ikon aplikasi di atas kartu)
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
@@ -175,7 +177,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}' KSU='${KSU:-1}' KSU_NEXT_REF='${KSU_NEXT_REF:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}' KSU='${KSU:-1}' KSU_NEXT_REF='${KSU_NEXT_REF:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -303,16 +305,34 @@ fix_dolby_vision() {
 
 # Launcher3: geser ke atas dari aplikasi melewati batas (ada getar), lepas -> aplikasi
 # dibuka sebagai gelembung (bubble). Pengaturan ada di Setelan Layar utama.
+# Recents: tombol Screenshot di bawah kartu diganti "Hapus semua" (screenshot tetap ada di
+# menu ikon aplikasi di atas kartu). RECENTS_SCREENSHOT=1 = tombol Screenshot asli.
 # Patch disimpan di device tree.
 L3_DIR=packages/apps/Launcher3
-L3_PATCH="$SRC/device/xiaomi/ingres/patches/launcher3/0001-recents-freeform-gesture.patch"
-fix_launcher3_freeform() {
-    [ -f "$L3_PATCH" ] && [ -f "$L3_DIR/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java" ] || return 0
-    git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null && return 0   # sudah terpasang
-    if git -C "$L3_DIR" apply "$L3_PATCH"; then
-        info "Tambalan: Launcher3 geser ke atas -> gelembung aplikasi"
+L3_PATCH_DIR="$SRC/device/xiaomi/ingres/patches/launcher3"
+L3_PATCH="$L3_PATCH_DIR/0001-recents-freeform-gesture.patch"
+L3_CLEARALL_PATCH="$L3_PATCH_DIR/0002-recents-clear-all-button.patch"
+l3_apply() {     # $1 = file patch, $2 = keterangan
+    [ -f "$1" ] || return 0
+    git -C "$L3_DIR" apply --check -R "$1" 2>/dev/null && return 0   # sudah terpasang
+    if git -C "$L3_DIR" apply "$1"; then
+        info "Tambalan: $2"
     else
-        err "Tambalan Launcher3 gelembung tidak cocok lagi (Launcher3 berubah), dilewati"
+        err "Tambalan Launcher3 ($2) tidak cocok lagi (Launcher3 berubah), dilewati"
+    fi
+}
+l3_unapply() {   # $1 = file patch
+    [ -f "$1" ] || return 0
+    git -C "$L3_DIR" apply --check -R "$1" 2>/dev/null || return 0
+    git -C "$L3_DIR" apply -R "$1" || true
+}
+fix_launcher3() {
+    [ -f "$L3_DIR/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java" ] || return 0
+    l3_apply "$L3_PATCH" "Launcher3 geser ke atas -> gelembung aplikasi"
+    if [ "${RECENTS_SCREENSHOT:-0}" = 1 ]; then
+        l3_unapply "$L3_CLEARALL_PATCH"
+    else
+        l3_apply "$L3_CLEARALL_PATCH" "Recents: tombol Screenshot jadi Hapus semua (RECENTS_SCREENSHOT=1 = tetap Screenshot)"
     fi
 }
 
@@ -490,9 +510,8 @@ unpatch_source() {
     git -C packages/resources/apps checkout -q -- res/values/strings.xml 2>/dev/null || true
     git -C "$EVO_VENDOR_DIR" checkout -q -- config/evolution.mk 2>/dev/null || true
     git -C vendor/gms checkout -q -- product/blobs/product_blobs.mk 2>/dev/null || true
-    if [ -f "$L3_PATCH" ] && git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null; then
-        git -C "$L3_DIR" apply -R "$L3_PATCH" || true
-    fi
+    l3_unapply "$L3_CLEARALL_PATCH"
+    l3_unapply "$L3_PATCH"
 }
 # AOD memudar halus sebelum layar mati (gaya HyperOS), mis. saat batas waktu/jadwal AOD habis.
 # Sama dengan tambalan AxionOS yang sudah diuji; dilewati otomatis bila source ROM berbeda.
@@ -695,7 +714,7 @@ patch_source() {
     fix_aod_fade
     fix_dolby_vision
     fix_gamekey
-    fix_launcher3_freeform
+    fix_launcher3
     fix_package_installer
     fix_pixel_launcher
     fix_ambient_streaming

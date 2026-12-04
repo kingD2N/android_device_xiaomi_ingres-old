@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: kingD2N <114895723+kingD2N@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:26:06 +0800
+Subject: [PATCH] Launcher3: replace the Recents screenshot button with Clear
+ all
+
+The overview actions bar under the task cards now clears every task
+instead of taking a screenshot. It stays usable when the focused task
+has no thumbnail yet, and is only disabled while the list scrolls.
+
+Screenshots of a task are still available from its app icon menu.
+---
+ quickstep/res/drawable/ic_clear_all_recents.xml | 17 +++++++++++++++++
+ .../res/layout/overview_actions_container.xml   |  4 ++--
+ .../quickstep/views/OverviewActionsView.java    |  5 +++++
+ .../android/quickstep/views/RecentsView.java    |  6 ++++++
+ 4 files changed, 30 insertions(+), 2 deletions(-)
+ create mode 100644 quickstep/res/drawable/ic_clear_all_recents.xml
+
+diff --git a/quickstep/res/drawable/ic_clear_all_recents.xml b/quickstep/res/drawable/ic_clear_all_recents.xml
+new file mode 100644
+index 0000000..8d30315
+--- /dev/null
++++ b/quickstep/res/drawable/ic_clear_all_recents.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Clear all icon for the overview actions bar: three stacked lines, each shifted right. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++  <path
++      android:pathData="M2.5,5H13.3334V6.6667H2.5V5Z"
++      android:fillColor="#000000"/>
++  <path
++      android:pathData="M4.1667,9.1667H15V10.8334H4.1667V9.1667Z"
++      android:fillColor="#000000"/>
++  <path
++      android:pathData="M5.8334,13.3334H16.6667V15H5.8334V13.3334Z"
++      android:fillColor="#000000"/>
++</vector>
+diff --git a/quickstep/res/layout/overview_actions_container.xml b/quickstep/res/layout/overview_actions_container.xml
+index ce54028..c455dd4 100644
+--- a/quickstep/res/layout/overview_actions_container.xml
++++ b/quickstep/res/layout/overview_actions_container.xml
+@@ -34,8 +34,8 @@
+             android:id="@+id/action_screenshot"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:drawableStart="@drawable/ic_screenshot"
+-            android:text="@string/action_screenshot" />
++            android:drawableStart="@drawable/ic_clear_all_recents"
++            android:text="@string/recents_clear_all" />
+ 
+         <Button
+             android:id="@+id/action_split"
+diff --git a/quickstep/src/com/android/quickstep/views/OverviewActionsView.java b/quickstep/src/com/android/quickstep/views/OverviewActionsView.java
+index 2b06829..aad2858 100644
+--- a/quickstep/src/com/android/quickstep/views/OverviewActionsView.java
++++ b/quickstep/src/com/android/quickstep/views/OverviewActionsView.java
+@@ -279,6 +279,11 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
+         }
+         boolean isEnabled = (mDisabledFlags & ~DISABLED_ROTATED) == 0;
+         LayoutUtils.setViewEnabled(this, isEnabled);
++        // Clear all does not need a thumbnail of the focused task.
++        View clearAllAction = findViewById(R.id.action_screenshot);
++        if (clearAllAction != null) {
++            clearAllAction.setEnabled((mDisabledFlags & DISABLED_SCROLLING) == 0);
++        }
+     }
+ 
+     /**
+diff --git a/quickstep/src/com/android/quickstep/views/RecentsView.java b/quickstep/src/com/android/quickstep/views/RecentsView.java
+index 4ca0a11..1a70419 100644
+--- a/quickstep/src/com/android/quickstep/views/RecentsView.java
++++ b/quickstep/src/com/android/quickstep/views/RecentsView.java
+@@ -1042,6 +1042,12 @@ public abstract class RecentsView<
+         mIs3PLauncher = !mOverviewComponentObserver.isHomeAndOverviewSame();
+         mActionsView = actionsView;
+         mActionsView.updateHiddenFlags(HIDDEN_NO_TASKS, !hasTaskViews());
++        // The screenshot action button clears all tasks instead. Screenshots stay available
++        // from the app icon menu of each task.
++        View clearAllAction = mActionsView.findViewById(R.id.action_screenshot);
++        if (clearAllAction != null) {
++            clearAllAction.setOnClickListener(this::dismissAllTasks);
++        }
+         // Update flags for 1p/3p launchers
+         mActionsView.updateFor3pLauncher(mIs3PLauncher);
+ 
+-- 
+2.43.0
+
