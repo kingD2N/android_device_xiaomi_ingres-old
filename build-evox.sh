@@ -759,6 +759,20 @@ do_sync() {
 # lengkap, hapus supaya dibuat ulang dari kernel yang sekarang.
 fix_kernel_headers() {
     local g=out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes
+    local stamp=out/.ingres-kernel-headers want
+    # Header kernel dibuat soong sekali dan tidak ikut berubah kalau source kernel kleaf
+    # (6.6) berubah atau saat pindah 5.10 <-> 6.6: buat ulang kalau versi source beda.
+    if kernel66_synced; then
+        want="6.6 $(git -C "$KERNEL66_PATH/vendor/qcom/kernel" rev-parse HEAD 2>/dev/null) $(git -C "$KERNEL66_PATH/vendor/qcom/sm8450-modules" rev-parse HEAD 2>/dev/null)"
+    else
+        want="5.10 $(git -C "$KERNEL_PATH" rev-parse HEAD 2>/dev/null)"
+    fi
+    if [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
+        [ -d "$g" ] && info "Header kernel dibuat ulang (source kernel berubah)"
+        rm -rf "$g"
+        mkdir -p out && echo "$want" > "$stamp"
+        return 0
+    fi
     [ -d "$g" ] || return 0
     if [ -z "$(find "$g" -path '*usr/include/display/drm/sde_drm.h' -print -quit 2>/dev/null)" ] \
         || [ -z "$(find "$g" -path '*usr/include/audio/linux/msm_audio.h' -print -quit 2>/dev/null)" ]; then
