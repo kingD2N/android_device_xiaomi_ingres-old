@@ -37,6 +37,10 @@
 #                      bawaan (lineage-24.0-a17) sudah Linux 5.10.275, jadi build biasa tidak
 #                      memerlukan opsi ini. Berlaku saat sync (perintah 1/4); zip diberi akhiran
 #                      -KernelLTS-test. Sync berikutnya tanpa KERNEL_LTS=1 kembali ke kernel bawaan.
+#   KERNEL66=1         PERCOBAAN: kernel Linux 6.6 (kleaf, repo kingD2N/Linux_6.6) dibuild di
+#                      dalam source ROM. Saat sync: device ingres branch evox-cnb-6.6, common
+#                      lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6 (+~15 GB). Zip diberi
+#                      akhiran -Kernel66-test. Sync berikutnya tanpa KERNEL66=1 kembali ke 5.10.
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -50,6 +54,8 @@ VARIANT="${VARIANT:-user}"
 SESSION="evox"
 LOG="$HOME/build-evox.log"
 MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb/local_manifests/evox.xml"
+MANIFEST66_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb-6.6/local_manifests/evox.xml"
+KERNEL66_PATH="kernel/platform/kernel-6.6"
 HASIL_DIR="$HOME/hasil-evox"
 KCEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/cek-kernel.sh"
 KERNEL_PATH="kernel/xiaomi/sm8450"
@@ -164,7 +170,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -638,6 +644,11 @@ kernel_branch() {
     sed -n 's#.*path="'"$KERNEL_PATH"'"[^>]*revision="\([^"]*\)".*#\1#p' "$SRC/.repo/local_manifests/evox.xml" 2>/dev/null | head -n 1
 }
 
+# source sekarang memakai kernel 6.6? (dilihat dari local manifest hasil sync terakhir)
+kernel66_synced() {
+    grep -q "path=\"$KERNEL66_PATH/vendor/qcom/kernel\"" "$SRC/.repo/local_manifests/evox.xml" 2>/dev/null
+}
+
 # ------------------------------------------------------------------ sync
 do_sync() {
     # aturan server: maksimal 2 source ROM per akun (termasuk ROM ini)
@@ -673,7 +684,17 @@ do_sync() {
     for f in .repo/local_manifests/*.xml; do
         [ -e "$f" ] && [ "$(basename "$f")" != evox.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
-    curl -fsSL -o .repo/local_manifests/evox.xml "$MANIFEST_URL?$(date +%s)" || { err "Gagal unduh local manifest"; exit 1; }
+    if [ "${KERNEL66:-0}" = 1 ] && [ "${KERNEL_LTS:-0}" = 1 ]; then
+        err "KERNEL66=1 dan KERNEL_LTS=1 tidak bisa dipakai bersamaan"; exit 1
+    fi
+    if [ "${KERNEL66:-0}" = 1 ]; then
+        check_disk 60
+        curl -fsSL -o .repo/local_manifests/evox.xml "$MANIFEST66_URL?$(date +%s)" || { err "Gagal unduh local manifest kernel 6.6"; exit 1; }
+        kernel66_synced || { err "Local manifest kernel 6.6 tidak valid"; exit 1; }
+        info "PERCOBAAN: kernel Linux 6.6 (kleaf) di $KERNEL66_PATH"
+    else
+        curl -fsSL -o .repo/local_manifests/evox.xml "$MANIFEST_URL?$(date +%s)" || { err "Gagal unduh local manifest"; exit 1; }
+    fi
     if [ "${KERNEL_LTS:-0}" = 1 ]; then
         sed -i 's#\(path="'"$KERNEL_PATH"'"[^>]*revision="\)[^"]*"#\1'"$KERNEL_LTS_BRANCH"'"#' .repo/local_manifests/evox.xml
         [ "$(kernel_branch)" = "$KERNEL_LTS_BRANCH" ] || { err "Gagal memilih kernel LTS di local manifest"; exit 1; }
@@ -709,12 +730,22 @@ do_sync() {
     fi
 
     # pastikan bagian penting ingres benar-benar lengkap
+    local kcheck="kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config" kproj="kernel/xiaomi/sm8450"
+    if [ "${KERNEL66:-0}" = 1 ]; then
+        kcheck="$KERNEL66_PATH/vendor/qcom/kernel/ingres.bzl"
+        kproj="$KERNEL66_PATH/vendor/qcom/kernel $KERNEL66_PATH/vendor/qcom/sm8450-modules $KERNEL66_PATH/vendor/qcom/sm8450-devicetrees"
+    fi
     if ! [ -f vendor/xiaomi/ingres/ingres-vendor.mk ] \
         || ! [ -f device/xiaomi/sm8450-common/common.mk ] \
-        || ! [ -f kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config ]; then
+        || ! [ -f "$kcheck" ]; then
         restore_leftovers
         info "Mengulang sync repo ingres yang belum lengkap"
-        repo sync -c -j1 --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres kernel/xiaomi/sm8450 || true
+        # shellcheck disable=SC2086
+        repo sync -c -j1 --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres $kproj || true
+    fi
+    if [ "${KERNEL66:-0}" = 1 ] && ! [ -x "$KERNEL66_PATH/tools/bazel" ]; then
+        err "Kernel 6.6 belum lengkap ($KERNEL66_PATH/tools/bazel tidak ada). Ulangi: KERNEL66=1 bash $SCRIPT sync"
+        exit 1
     fi
     restore_leftovers
     move_leftovers
@@ -849,7 +880,15 @@ do_build() {
         err "KERNEL_LTS=1 tapi source kernel belum branch LTS ($kb). Sync dulu (perintah 1 atau 4) dengan KERNEL_LTS=1"
         exit 1
     fi
-    if [ "$kb" = "$KERNEL_LTS_BRANCH" ] || [ "$kb" = "$KERNEL_LTS_OLD" ]; then
+    if [ "${KERNEL66:-0}" = 1 ] && ! kernel66_synced; then
+        err "KERNEL66=1 tapi source belum kernel 6.6. Sync dulu (perintah 1 atau 4) dengan KERNEL66=1"
+        exit 1
+    fi
+    if kernel66_synced; then
+        LTS_TAG="-Kernel66-test"
+        info "Kernel: PERCOBAAN Linux 6.6 kleaf ($(git -C "$KERNEL66_PATH/vendor/qcom/kernel" log -1 --format='%h' 2>/dev/null)), hasil diberi akhiran $LTS_TAG"
+        [ "${KERNEL66:-0}" = 1 ] || info "Source masih kernel 6.6 dari sync sebelumnya; kembali ke 5.10: sync (perintah 4) tanpa KERNEL66=1"
+    elif [ "$kb" = "$KERNEL_LTS_BRANCH" ] || [ "$kb" = "$KERNEL_LTS_OLD" ]; then
         LTS_TAG="-KernelLTS-test"
         info "Kernel: PERCOBAAN LineageOS + LTS 5.10.$ksub ($kb), hasil diberi akhiran $LTS_TAG"
         [ "${KERNEL_LTS:-0}" = 1 ] || info "Source kernel masih branch LTS dari sync sebelumnya; kembali ke kernel biasa: sync (perintah 4) tanpa KERNEL_LTS=1"
@@ -875,8 +914,12 @@ do_build() {
     # Cek kernel hasil build: versi, commit source, teks compiler, kunci FCC, zip
     # (hanya membaca; kalau gagal diunduh, build tetap dianggap selesai).
     echo
-    info "Cek kernel hasil build"
-    bash <(curl -fsSL "$KCEK_URL?$(date +%s)") "$SRC" || true
+    if kernel66_synced; then
+        info "Kernel 6.6: cek kernel 5.10 dilewati"
+    else
+        info "Cek kernel hasil build"
+        bash <(curl -fsSL "$KCEK_URL?$(date +%s)") "$SRC" || true
+    fi
     if [ "${GOFILE:-1}" != 0 ]; then
         do_upload || echo "Upload GoFile gagal. Ulangi dengan: bash $SCRIPT upload"
     else
@@ -929,7 +972,7 @@ build_variant() {
     local out img
     out="$(basename "${zip%.zip}")${LTS_TAG:-}.zip"
     cp "$zip" "$HASIL_DIR/$out"
-    for img in boot dtbo vendor_boot recovery; do
+    for img in boot dtbo vendor_boot recovery system_dlkm vendor_dlkm; do
         cp "$p/$img.img" "$HASIL_DIR/$img${LTS_TAG:-}.img" 2>/dev/null
     done
     (cd "$HASIL_DIR" && sha256sum "$out" > "$out.sha256")
