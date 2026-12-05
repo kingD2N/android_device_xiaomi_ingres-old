@@ -45,6 +45,11 @@
 #                      bawaan (lineage-24.0-a17) sudah Linux 5.10.276 (rilis final 5.10), jadi build biasa tidak
 #                      memerlukan opsi ini. Berlaku saat sync (perintah 1/4); zip diberi akhiran
 #                      -KernelLTS-test. Sync berikutnya tanpa KERNEL_LTS=1 kembali ke kernel bawaan.
+#   KERNEL66=1         PERCOBAAN: kernel Linux 6.6 (basis cupid-development/Arian, kleaf) dibuild
+#                      di dalam source ROM. Berlaku saat sync (perintah 1/4): device ingres branch
+#                      evox-cnb-6.6, common lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6
+#                      (+~15 GB). Zip diberi akhiran -Kernel66-test. Sync berikutnya tanpa
+#                      KERNEL66=1 kembali ke kernel 5.10 dan sisa 6.6 dihapus.
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -63,6 +68,10 @@ KCEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/ter
 KERNEL_PATH="kernel/xiaomi/sm8450"
 KERNEL_LTS_BRANCH="lineageOS-24-A17-LTS"   # percobaan LTS berikutnya (KERNEL_LTS=1)
 KERNEL_LTS_OLD="lineage-24.0-a17-lts"      # nama lama branch yang sama (sync sebelum 29/11/2026)
+# percobaan kernel 6.6 (KERNEL66=1): local manifest dari branch evox-cnb-6.6
+MANIFEST66_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb-6.6/local_manifests/evox.xml"
+KERNEL66_PATH="kernel/platform/kernel-6.6"
+KERNEL66_DIR="$KERNEL66_PATH/vendor/xiaomi"
 SCRIPT="$(readlink -f "$0")"
 CMD="${1:-all}"
 
@@ -172,7 +181,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -790,21 +799,30 @@ K66_NAMES="kernel/build platform/build/bazel_common_rules kernel/common kernel/c
  platform/external/bazelbuild-rules_pkg platform/external/bazelbuild-rules_python
  platform/external/python/absl-py platform/external/lz4 platform/external/pigz
  platform/external/toybox platform/external/zlib platform/external/zopfli
- kingD2N/Linux_6.6 Linux_6.6"
-# source masih hasil sync kernel 6.6? (dilihat dari local manifest sync terakhir)
+ kingD2N/Linux_6.6 Linux_6.6
+ android_kernel_xiaomi_sm8450-6.6 cupid-development/android_kernel_xiaomi_sm8450-modules-6.6
+ cupid-development/android_kernel_xiaomi_sm8450-build-6.6 cupid-development/proprietary_vendor_xiaomi_sm8450-common"
+# source masih hasil sync kernel 6.6 percobaan lama (kernel-6.6.0)? (dari local manifest sync terakhir)
 kernel66_left() {
     grep -q "path=\"$K66_PATH/" "$SRC/.repo/local_manifests/evox.xml" 2>/dev/null
 }
+# source sekarang kernel 6.6 basis Arian (KERNEL66=1)?
+kernel66_synced() {
+    grep -q "path=\"$KERNEL66_DIR/sm8450-kernel\"" "$SRC/.repo/local_manifests/evox.xml" 2>/dev/null
+}
 # dipanggil dari do_sync, setelah local manifest 5.10 terpasang
 clean_kernel66() {
-    local used name f gone=""
+    local used name f p paths="$K66_PATH" gone=""
     [ -d "$SRC/.repo" ] || return 0
-    if [ -e "$SRC/$K66_PATH" ] || [ -e "$SRC/.repo/projects/$K66_PATH" ]; then
-        info "Menghapus sisa kernel 6.6: $K66_PATH (berikut output bazel)"
-        rm -rf "${SRC:?}/$K66_PATH" "${SRC:?}/.repo/projects/$K66_PATH"
-        rmdir "$SRC/kernel/platform" "$SRC/.repo/projects/kernel/platform" 2>/dev/null
+    # kernel 6.6 basis Arian hanya dihapus kalau sync ini kembali ke 5.10
+    [ "${KERNEL66:-0}" = 1 ] || paths="$paths $KERNEL66_PATH"
+    for p in $paths; do
+        [ -e "$SRC/$p" ] || [ -e "$SRC/.repo/projects/$p" ] || continue
+        info "Menghapus sisa kernel 6.6: $p (berikut output bazel)"
+        rm -rf "${SRC:?}/$p" "${SRC:?}/.repo/projects/$p"
         gone=1
-    fi
+    done
+    rmdir "$SRC/kernel/platform" "$SRC/.repo/projects/kernel/platform" 2>/dev/null
     # tanpa daftar proyek manifest sekarang, objek git dibiarkan (aman)
     used=$(cd "$SRC" && repo list -n -a -g all 2>/dev/null) || used=""
     if [ -n "$used" ]; then
@@ -884,8 +902,17 @@ do_sync() {
     for f in .repo/local_manifests/*.xml; do
         [ -e "$f" ] && [ "$(basename "$f")" != evox.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
-    [ "${KERNEL66:-0}" = 1 ] && info "Kernel 6.6 sudah dihentikan, ROM memakai kernel 5.10 (KERNEL66=1 diabaikan)"
-    curl -fsSL -o .repo/local_manifests/evox.xml "$MANIFEST_URL?$(date +%s)" || { err "Gagal unduh local manifest"; exit 1; }
+    if [ "${KERNEL66:-0}" = 1 ] && [ "${KERNEL_LTS:-0}" = 1 ]; then
+        err "KERNEL66=1 dan KERNEL_LTS=1 tidak bisa dipakai bersamaan"; exit 1
+    fi
+    if [ "${KERNEL66:-0}" = 1 ]; then
+        check_disk 60
+        curl -fsSL -o .repo/local_manifests/evox.xml "$MANIFEST66_URL?$(date +%s)" || { err "Gagal unduh local manifest kernel 6.6"; exit 1; }
+        kernel66_synced || { err "Local manifest kernel 6.6 tidak valid"; exit 1; }
+        info "PERCOBAAN: kernel Linux 6.6 (basis Arian/cupid-development) di $KERNEL66_PATH"
+    else
+        curl -fsSL -o .repo/local_manifests/evox.xml "$MANIFEST_URL?$(date +%s)" || { err "Gagal unduh local manifest"; exit 1; }
+    fi
     if [ "${KERNEL_LTS:-0}" = 1 ]; then
         sed -i 's#\(path="'"$KERNEL_PATH"'"[^>]*revision="\)[^"]*"#\1'"$KERNEL_LTS_BRANCH"'"#' .repo/local_manifests/evox.xml
         [ "$(kernel_branch)" = "$KERNEL_LTS_BRANCH" ] || { err "Gagal memilih kernel LTS di local manifest"; exit 1; }
@@ -923,6 +950,10 @@ do_sync() {
 
     # pastikan bagian penting ingres benar-benar lengkap
     local kcheck="kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config" kproj="kernel/xiaomi/sm8450"
+    if [ "${KERNEL66:-0}" = 1 ]; then
+        kcheck="$KERNEL66_DIR/sm8450-kernel/waipio.bzl"
+        kproj="$KERNEL66_DIR/sm8450-kernel $KERNEL66_DIR/sm8450-devicetrees $KERNEL66_DIR/sm8450-modules $KERNEL66_DIR/sm8450-build"
+    fi
     if ! [ -f vendor/xiaomi/ingres/ingres-vendor.mk ] \
         || ! [ -f device/xiaomi/sm8450-common/common.mk ] \
         || ! [ -f "$kcheck" ]; then
@@ -930,6 +961,10 @@ do_sync() {
         info "Mengulang sync repo ingres yang belum lengkap"
         # shellcheck disable=SC2086
         repo sync -c -j1 --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres $kproj || true
+    fi
+    if [ "${KERNEL66:-0}" = 1 ] && ! [ -x "$KERNEL66_PATH/tools/bazel" ]; then
+        err "Kernel 6.6 belum lengkap ($KERNEL66_PATH/tools/bazel tidak ada). Ulangi: KERNEL66=1 bash $SCRIPT sync"
+        exit 1
     fi
     restore_leftovers
     move_leftovers
@@ -946,7 +981,11 @@ fix_kernel_headers() {
     local stamp=out/.ingres-kernel-headers want
     # Header kernel dibuat soong sekali dan tidak ikut berubah kalau source kernel berubah
     # (juga setelah percobaan kernel 6.6): buat ulang kalau versi source beda.
-    want="5.10 $(git -C "$KERNEL_PATH" rev-parse HEAD 2>/dev/null)"
+    if kernel66_synced; then
+        want="6.6 $(git -C "$KERNEL66_DIR/sm8450-kernel" rev-parse HEAD 2>/dev/null) $(git -C "$KERNEL66_DIR/sm8450-modules" rev-parse HEAD 2>/dev/null)"
+    else
+        want="5.10 $(git -C "$KERNEL_PATH" rev-parse HEAD 2>/dev/null)"
+    fi
     if [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
         [ -d "$g" ] && info "Header kernel dibuat ulang (source kernel berubah)"
         rm -rf "$g"
@@ -1075,10 +1114,19 @@ do_build() {
         exit 1
     fi
     if kernel66_left; then
-        err "Source masih kernel 6.6 (percobaan sudah dihentikan). Sync dulu (perintah 1 atau 4): kernel kembali 5.10 dan sisa 6.6 dihapus"
+        err "Source masih kernel 6.6 percobaan lama. Sync dulu (perintah 1 atau 4): sisa kernel-6.6.0 dihapus"
         exit 1
     fi
-    if [ "$kb" = "$KERNEL_LTS_BRANCH" ] || [ "$kb" = "$KERNEL_LTS_OLD" ]; then
+    if [ "${KERNEL66:-0}" = 1 ] && ! kernel66_synced; then
+        err "KERNEL66=1 tapi source belum kernel 6.6. Sync dulu (perintah 1 atau 4) dengan KERNEL66=1"
+        exit 1
+    fi
+    if kernel66_synced; then
+        LTS_TAG="-Kernel66-test"
+        ksub=$(sed -n 's/^SUBLEVEL = //p' "$KERNEL66_DIR/sm8450-kernel/Makefile" 2>/dev/null)
+        info "Kernel: PERCOBAAN Linux 6.6.$ksub ($(git -C "$KERNEL66_DIR/sm8450-kernel" log -1 --format='%h' 2>/dev/null)), hasil diberi akhiran $LTS_TAG"
+        [ "${KERNEL66:-0}" = 1 ] || info "Source masih kernel 6.6 dari sync sebelumnya; kembali ke 5.10: sync (perintah 4) tanpa KERNEL66=1"
+    elif [ "$kb" = "$KERNEL_LTS_BRANCH" ] || [ "$kb" = "$KERNEL_LTS_OLD" ]; then
         LTS_TAG="-KernelLTS-test"
         info "Kernel: PERCOBAAN LineageOS + LTS 5.10.$ksub ($kb), hasil diberi akhiran $LTS_TAG"
         [ "${KERNEL_LTS:-0}" = 1 ] || info "Source kernel masih branch LTS dari sync sebelumnya; kembali ke kernel biasa: sync (perintah 4) tanpa KERNEL_LTS=1"
@@ -1104,8 +1152,12 @@ do_build() {
     # Cek kernel hasil build: versi, commit source, teks compiler, kunci FCC, zip
     # (hanya membaca; kalau gagal diunduh, build tetap dianggap selesai).
     echo
-    info "Cek kernel hasil build"
-    bash <(curl -fsSL "$KCEK_URL?$(date +%s)") "$SRC" || true
+    if kernel66_synced; then
+        info "Kernel 6.6: cek kernel 5.10 dilewati"
+    else
+        info "Cek kernel hasil build"
+        bash <(curl -fsSL "$KCEK_URL?$(date +%s)") "$SRC" || true
+    fi
     if [ "${GOFILE:-1}" != 0 ]; then
         do_upload || echo "Upload GoFile gagal. Ulangi dengan: bash $SCRIPT upload"
     else
