@@ -33,6 +33,9 @@
 #                      diurus Ingres Parts)
 #   GAME_DASHBOARD=1   build GApps tetap memasang Game Dashboard Google (ikon stik di game;
 #                      default: dibuang)
+#   INSTALLER_BLUR=0   pemasang aplikasi (tampilan Lunaris) tanpa blur di belakang dialog
+#   GBOARD_STOCK=1     build GApps pakai Gboard bawaan GMS (default: Gboard ingres = Gboard Patches
+#                      + setelan bawaan kingD2N, dari rilis gboard-ingres di kingD2N/APK)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   KERNEL_LTS=1       PERCOBAAN: pakai branch kernel lineageOS-24-A17-LTS untuk menguji
 #                      pembaruan LTS berikutnya sebelum digabung ke lineage-24.0-a17. Kernel
@@ -166,7 +169,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -412,19 +415,43 @@ fix_ambient_streaming() {
 # Build GApps memasang GooglePackageInstaller (APK prebuilt) yang menimpa PackageInstaller,
 # jadi APK itu dibuang dari vendor/gms. GOOGLE_INSTALLER=1 = tetap pakai pemasang Google.
 PI_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0001-PackageInstaller-Lunaris-expressive-UI.patch"
+# Blur di belakang dialog pemasang (dialog Compose, bottom sheet, dan dialog AOSP), pengganti
+# backdrop ax_blur yang di Lunaris datang dari AxionOS. Butuh tampilan Lunaris di atas.
+# Tanpa dukungan blur antar-jendela (mis. hemat baterai) dialog hanya meredup seperti biasa.
+# INSTALLER_BLUR=0 = tanpa blur.
+PI_BLUR_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0002-PackageInstaller-blur-behind-dialogs.patch"
 fix_package_installer() {
     [ -f "$PI_PATCH" ] && [ -d frameworks/base/packages/PackageInstaller ] || return 0
     if git -C frameworks/base apply --check -R "$PI_PATCH" 2>/dev/null; then   # sudah terpasang
-        drop_google_installer
-        return 0
-    fi
-    if git -C frameworks/base apply "$PI_PATCH"; then
+        :
+    elif git -C frameworks/base apply --check -R "$PI_BLUR_PATCH" 2>/dev/null; then
+        :   # blur terpasang di atasnya: Lunaris pasti sudah ada
+    elif git -C frameworks/base apply "$PI_PATCH"; then
         info "Tambalan: PackageInstaller tampilan Lunaris"
     else
         err "Tambalan PackageInstaller Lunaris tidak cocok lagi (frameworks/base EvoX berubah), dilewati"
         return 0
     fi
+    fix_installer_blur
     drop_google_installer
+}
+fix_installer_blur() {
+    [ -f "$PI_BLUR_PATCH" ] || return 0
+    if [ "${INSTALLER_BLUR:-1}" = 0 ]; then
+        unpatch_installer_blur
+        return 0
+    fi
+    git -C frameworks/base apply --check -R "$PI_BLUR_PATCH" 2>/dev/null && return 0   # sudah terpasang
+    if git -C frameworks/base apply "$PI_BLUR_PATCH"; then
+        info "Tambalan: blur di belakang dialog pemasang aplikasi (INSTALLER_BLUR=0 = tanpa)"
+    else
+        err "Tambalan blur pemasang aplikasi tidak cocok lagi, dilewati"
+    fi
+}
+unpatch_installer_blur() {
+    [ -f "$PI_BLUR_PATCH" ] || return 0
+    git -C frameworks/base apply --check -R "$PI_BLUR_PATCH" 2>/dev/null || return 0
+    git -C frameworks/base apply -R "$PI_BLUR_PATCH" || true
 }
 drop_google_installer() {
     [ "${GOOGLE_INSTALLER:-0}" = 1 ] && return 0
@@ -438,6 +465,52 @@ drop_google_installer() {
     done
     [ $changed = 1 ] && info "Tambalan: GooglePackageInstaller dibuang, GApps pakai PackageInstaller Lunaris"
     return 0
+}
+
+# Gboard ingres: Gboard Patches (jasonwu1994/Gboard-patches) + "Ingres default settings"
+# (setelan Gboard Patches bawaan dipulihkan sekali saat Gboard pertama dibuka; setelan pengguna
+# tidak pernah ditimpa). Dibuat workflow gboard-ingres.yml di kingD2N/APK, rilis tetap
+# "gboard-ingres". APK-nya menggantikan Gboard GMS (modul LatinIMEGooglePrebuilt yang sama,
+# PRESIGNED): tanda tangan Google tetap, dan sebagai aplikasi sistem tidak perlu CorePatch.
+# Gagal unduh atau sha256 tidak cocok -> Gboard bawaan GMS tetap dipakai. GBOARD_STOCK=1 = bawaan.
+GBOARD_URL="https://github.com/kingD2N/APK/releases/download/gboard-ingres/Gboard-ingres.apk"
+GBOARD_CACHE="$HOME/.cache/ingres-gboard"
+GBOARD_APK=product/packages/apps/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+unpatch_gboard() {
+    git -C vendor/gms checkout -q -- "$GBOARD_APK" 2>/dev/null || true
+}
+fix_gboard() {
+    [ -f "vendor/gms/$GBOARD_APK" ] || return 0   # build vanilla / susunan GMS berubah
+    if [ "${GBOARD_STOCK:-0}" = 1 ]; then
+        unpatch_gboard
+        return 0
+    fi
+    mkdir -p "$GBOARD_CACHE"
+    local sha got
+    if ! sha=$(curl -fsSL --retry 2 "$GBOARD_URL.sha256" 2>/dev/null | awk '{print $1}') \
+            || ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+        err "Gboard ingres: rilis gboard-ingres tidak bisa dibaca, pakai Gboard bawaan GMS"
+        unpatch_gboard
+        return 0
+    fi
+    got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk" 2>/dev/null | awk '{print $1}')
+    if [ "$got" != "$sha" ]; then
+        info "Unduh Gboard ingres"
+        if ! curl -fL --retry 3 -o "$GBOARD_CACHE/Gboard-ingres.apk.part" "$GBOARD_URL"; then
+            err "Gboard ingres gagal diunduh, pakai Gboard bawaan GMS"
+            rm -f "$GBOARD_CACHE/Gboard-ingres.apk.part"; unpatch_gboard; return 0
+        fi
+        got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk.part" | awk '{print $1}')
+        if [ "$got" != "$sha" ]; then
+            err "Gboard ingres: sha256 tidak cocok, pakai Gboard bawaan GMS"
+            rm -f "$GBOARD_CACHE/Gboard-ingres.apk.part"; unpatch_gboard; return 0
+        fi
+        mv -f "$GBOARD_CACHE/Gboard-ingres.apk.part" "$GBOARD_CACHE/Gboard-ingres.apk"
+    fi
+    if ! cmp -s "$GBOARD_CACHE/Gboard-ingres.apk" "vendor/gms/$GBOARD_APK"; then
+        cp -f "$GBOARD_CACHE/Gboard-ingres.apk" "vendor/gms/$GBOARD_APK"
+        info "Tambalan: Gboard ingres (Gboard Patches + setelan bawaan) menggantikan Gboard GMS (GBOARD_STOCK=1 = bawaan)"
+    fi
 }
 
 # Game Space bawaan EvoX (io.chaldeaprjkt.gamespace) dibuang supaya mode game hanya diurus
@@ -485,6 +558,8 @@ unpatch_source() {
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
+    unpatch_installer_blur
+    unpatch_gboard
     if [ -f "$PI_PATCH" ] && git -C frameworks/base apply --check -R "$PI_PATCH" 2>/dev/null; then
         git -C frameworks/base apply -R "$PI_PATCH" || true
     fi
@@ -705,6 +780,7 @@ patch_source() {
     fix_package_installer
     fix_pixel_launcher
     fix_ambient_streaming
+    fix_gboard
     fix_omnijaws_strings
     drop_gamespace
     drop_game_dashboard
