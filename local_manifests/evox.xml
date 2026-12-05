@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-    Evolution X 12.4 (cnb, Android 17, berbasis LineageOS 24.0) untuk POCO F4 GT / Redmi K50 Gaming (ingres).
-    Taruh di .repo/local_manifests/evox.xml - dipasang otomatis oleh build-evox.sh.
-    Device ingres memakai branch evox-cnb; common, vendor, dan kernel sama dengan LineageOS 24.
+    Evolution X 12.4 (cnb, Android 17) untuk POCO F4 GT / Redmi K50 Gaming (ingres) - PERCOBAAN KERNEL 6.6.
+    Dipasang build-evox.sh saat KERNEL66=1 (disimpan sebagai .repo/local_manifests/evox.xml).
+    Basis stack 6.6 cupid-development (Arian, maintainer LineageOS sm8450): kernel
+    KERNEL.PLATFORM.4.0.r1 6.6, devicetree + modul vendor 6.6, sm8450-common lineage-24.0-6.6
+    (HAL parrot 6.6), vendor common lineage-24.0-6.6 (CamX AIDL). Kernel dibuild kleaf di dalam
+    source ROM: kernel/platform/kernel-6.6 (snippets/kernel-6.6.xml EvoX + vendor/xiaomi/sm8450-*).
 -->
 <manifest>
   <remote name="d2n" fetch="https://github.com/kingD2N" />
@@ -10,23 +13,26 @@
   <remote name="muppets" fetch="https://github.com/TheMuppets" />
 
   <!-- Device // ingres -->
-  <project name="android_device_xiaomi_ingres-old" path="device/xiaomi/ingres" remote="d2n" revision="evox-cnb" />
+  <project name="android_device_xiaomi_ingres-old" path="device/xiaomi/ingres" remote="d2n" revision="evox-cnb-6.6" />
   <!-- Device // common -->
-  <project name="Ingres_device_xiaomi_sm8450-common" path="device/xiaomi/sm8450-common" remote="d2n" revision="lineage-24.0" />
+  <project name="Ingres_device_xiaomi_sm8450-common" path="device/xiaomi/sm8450-common" remote="d2n" revision="lineage-24.0-6.6" />
   <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="los" revision="lineage-24.0" />
 
   <!-- Vendor // ingres -->
-  <project name="proprietary_vendor_xiaomi_ingres" path="vendor/xiaomi/ingres" remote="d2n" revision="lineage-24.0-a17" clone-depth="1" />
+  <project name="proprietary_vendor_xiaomi_ingres" path="vendor/xiaomi/ingres" remote="d2n" revision="lineage-24.0-6.6" clone-depth="1" />
   <!-- Vendor // common -->
-  <!-- A17 64-bit: vendor common Gurinbone (ssgqmigd64, entri Dolby, tabel FPS termal) -->
-  <project path="vendor/xiaomi/sm8450-common" name="Gurinbone/proprietary_vendor_xiaomi_sm8450-common" remote="gh" revision="lineage-24.0" clone-depth="1" />
+  <!-- Kernel 6.6: blob HAL parrot 6.6 + CamX AIDL dari cupid-development (pasangan sm8450-common 6.6) -->
+  <project path="vendor/xiaomi/sm8450-common" name="cupid-development/proprietary_vendor_xiaomi_sm8450-common" remote="gh" revision="lineage-24.0-6.6" clone-depth="1" />
 
-  <!-- Kernel -->
-  <project name="android_kernel_xiaomi_sm8450" path="kernel/xiaomi/sm8450" remote="d2n" revision="lineage-24.0-a17" clone-depth="1" />
-  <!-- Kernel module -->
-  <project name="android_kernel_xiaomi_sm8450-modules" path="kernel/xiaomi/sm8450-modules" remote="los" revision="lineage-24.0" clone-depth="1" />
-  <!-- Kernel device tree -->
-  <project name="android_kernel_xiaomi_sm8450-devicetrees" path="kernel/xiaomi/sm8450-devicetrees" remote="d2n" revision="lineage-24.0" clone-depth="1" />
+  <!-- Kernel 6.6 (kleaf): proyek AOSP dari snippet EvoX, path dipakai TARGET_KERNEL_SOURCE -->
+  <include name="manifests/snippets/kernel-6.6.xml" />
+  <!-- Kernel vendor 6.6 (fork cupid-development + driver ingres: LED aw22xxx, gamekey, adc-tm7) -->
+  <project name="android_kernel_xiaomi_sm8450-6.6" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-kernel" remote="d2n" revision="lineage-24.0-6.6" clone-depth="1" />
+  <!-- Devicetree 6.6 (basis cupid-development + overlay ingres) -->
+  <project name="android_kernel_xiaomi_sm8450-devicetrees" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-devicetrees" remote="d2n" revision="lineage-24.0-6.6" clone-depth="1" />
+  <!-- Modul vendor 6.6 dan target build kleaf (cupid-development, sudah ada target audio ingres) -->
+  <project name="cupid-development/android_kernel_xiaomi_sm8450-modules-6.6" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-modules" remote="gh" revision="lineage-24.0-6.6" clone-depth="1" />
+  <project name="cupid-development/android_kernel_xiaomi_sm8450-build-6.6" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-build" remote="gh" revision="lineage-24.0-6.6" />
 
   <!-- Paket tambahan: GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera -->
   <remote name="gh" fetch="https://github.com" />

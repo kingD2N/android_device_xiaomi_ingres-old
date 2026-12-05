@@ -17,6 +17,9 @@ $(call inherit-product, vendor/xiaomi/ingres/ingres-vendor.mk)
 # Paket tambahan: GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera
 # (vendor/ingres/addons, lihat local manifest)
 INGRES_ADDONS_ROM := los
+# Kernel 6.6 (uji boot): Dolby dimatikan dulu. Stack audio 6.6 (HAL AIDL parrot) belum punya
+# registrasi efek Dolby/JamesDSP seperti di 5.10; dinyalakan lagi setelah ROM 6.6 boot.
+INGRES_ADDONS_DOLBY := false
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
 # SELinux Treble Labeling (Android 17): label app GameKeys/MIUI Camera/Dolby dari

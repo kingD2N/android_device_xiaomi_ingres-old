@@ -21,12 +21,13 @@ DEVICE_PATH := device/xiaomi/ingres
 # Audio
 AUDIO_FEATURE_ENABLED_CIRRUS_CALIBRATION_RESISTANCE := true
 AUDIO_FEATURE_ENABLED_ULTRASOUND_PROXIMITY := true
-$(call soong_config_set,qtiaudio,cirrus_calibration_resistance,true)
-$(call soong_config_set,qtiaudio,ultrasound_proximity,true)
 
-# Kernel modules
+# Kernel modules (kernel 6.6: driver ingres + LDO kamera WL2866D dan termistor konektor USB,
+# di 5.10 dimuat dari daftar sm8450-common)
 BOARD_VENDOR_KERNEL_MODULES_LOAD += \
     leds-aw22xxx.ko \
+    qti-adc-tm.ko \
+    wl2866d_ldo.ko \
     xm_gamekey.ko
 
 # Properties
