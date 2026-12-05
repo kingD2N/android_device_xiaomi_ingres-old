@@ -29,6 +29,13 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/resourcemanager_waipio_mtp.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_taro/resourcemanager_waipio_mtp.xml \
     $(LOCAL_PATH)/audio/usecaseKvManager.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usecaseKvManager.xml
 
+# Gboard ingres (build-evox.sh fix_gboard): Play Store tidak bisa update Gboard mod diam-diam.
+# Penanda hanya dibuat saat Gboard ingres terpasang; GBOARD_STOCK=1 = Gboard GMS biasa.
+ifneq ($(wildcard vendor/gms/.ingres-gboard-mod),)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/sysconfig/ingres-gboard-update-owner.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/sysconfig/ingres-gboard-update-owner.xml
+endif
+
 # Overlay
 PRODUCT_PACKAGES += \
     SettingsProviderResIngres \

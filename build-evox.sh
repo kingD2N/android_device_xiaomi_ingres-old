@@ -35,7 +35,8 @@
 #                      default: dibuang)
 #   INSTALLER_BLUR=0   pemasang aplikasi (tampilan Lunaris) tanpa blur di belakang dialog
 #   GBOARD_STOCK=1     build GApps pakai Gboard bawaan GMS (default: Gboard ingres = Gboard Patches
-#                      + setelan bawaan kingD2N, dari rilis gboard-ingres di kingD2N/APK)
+#                      + setelan bawaan kingD2N, dari rilis gboard-ingres di kingD2N/APK; Play Store
+#                      tidak bisa menimpanya diam-diam, update manual perlu konfirmasi)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   KERNEL_LTS=1       PERCOBAAN: pakai branch kernel lineageOS-24-A17-LTS untuk menguji
 #                      pembaruan LTS berikutnya sebelum digabung ke lineage-24.0-a17. Kernel
@@ -476,8 +477,29 @@ drop_google_installer() {
 GBOARD_URL="https://github.com/kingD2N/APK/releases/download/gboard-ingres/Gboard-ingres.apk"
 GBOARD_CACHE="$HOME/.cache/ingres-gboard"
 GBOARD_APK=product/packages/apps/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+# Anti update otomatis Play Store: penanda ini membuat device.mk memasang sysconfig
+# <update-ownership> (pemilik update Gboard = "android"), sehingga Play Store butuh
+# konfirmasi pengguna untuk menimpa Gboard ingres. Tambalan 0003 frameworks/base membuat
+# aturan itu juga berlaku setelah dirty flash dan "Copot update" (AOSP: hanya clean flash).
+GBOARD_MARK=vendor/gms/.ingres-gboard-mod
+GBOARD_OWNER_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0003-pm-sysconfig-update-owner-existing-system-apps.patch"
 unpatch_gboard() {
     git -C vendor/gms checkout -q -- "$GBOARD_APK" 2>/dev/null || true
+    rm -f "$GBOARD_MARK"
+    if [ -f "$GBOARD_OWNER_PATCH" ] \
+            && git -C frameworks/base apply --check -R "$GBOARD_OWNER_PATCH" 2>/dev/null; then
+        git -C frameworks/base apply -R "$GBOARD_OWNER_PATCH" || true
+    fi
+}
+fix_gboard_owner() {
+    touch "$GBOARD_MARK"
+    [ -f "$GBOARD_OWNER_PATCH" ] && [ -d frameworks/base/services ] || return 0
+    git -C frameworks/base apply --check -R "$GBOARD_OWNER_PATCH" 2>/dev/null && return 0   # sudah terpasang
+    if git -C frameworks/base apply "$GBOARD_OWNER_PATCH"; then
+        info "Tambalan: Play Store tidak bisa update Gboard ingres diam-diam"
+    else
+        err "Tambalan update owner Gboard tidak cocok lagi: perlindungan update hanya berlaku saat clean flash"
+    fi
 }
 fix_gboard() {
     [ -f "vendor/gms/$GBOARD_APK" ] || return 0   # build vanilla / susunan GMS berubah
@@ -511,6 +533,7 @@ fix_gboard() {
         cp -f "$GBOARD_CACHE/Gboard-ingres.apk" "vendor/gms/$GBOARD_APK"
         info "Tambalan: Gboard ingres (Gboard Patches + setelan bawaan) menggantikan Gboard GMS (GBOARD_STOCK=1 = bawaan)"
     fi
+    fix_gboard_owner
 }
 
 # Game Space bawaan EvoX (io.chaldeaprjkt.gamespace) dibuang supaya mode game hanya diurus

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Gboard ingres (Gboard Patches + setelan bawaan) dipasang build-evox.sh sebagai aplikasi sistem.
+    Update owner "android": Play Store tidak bisa mengganti Gboard ini diam-diam. Update manual
+    dari Play Store tetap bisa, setelah pengguna menyetujui dialog konfirmasi.
+-->
+<config>
+    <update-ownership package="com.google.android.inputmethod.latin" installer="android" />
+</config>

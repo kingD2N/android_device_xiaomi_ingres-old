@@ -1,0 +1,37 @@
+From 8d68d03f16a6d1f6ede5c3cd06c529b0fec66e09 Mon Sep 17 00:00:00 2001
+From: kingD2N <kingD2N@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 16:25:51 +0800
+Subject: [PATCH] pm: honor sysconfig update owner on existing system apps
+
+Android only applies <update-ownership> from sysconfig on the first scan of a
+system app, so a ROM flashed over an existing install never gets it. Apply it
+whenever the system copy is the active one and no owner is set yet; once the
+user approves an update from another installer the app is an updated system
+app and the owner stays cleared, as before.
+
+ingres: keeps Play Store from silently replacing the Gboard ingres build.
+---
+ .../java/com/android/server/pm/InstallPackageHelper.java   | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/InstallPackageHelper.java b/services/core/java/com/android/server/pm/InstallPackageHelper.java
+index 78ebcc3..40e4c0a 100644
+--- a/services/core/java/com/android/server/pm/InstallPackageHelper.java
++++ b/services/core/java/com/android/server/pm/InstallPackageHelper.java
+@@ -428,6 +428,13 @@ final class InstallPackageHelper {
+             // -. Clear the update owner when update owner changes from sysconfig.
+             if (!pkgAlreadyExists || isSameUpdateOwner) {
+                 pkgSetting.setUpdateOwnerPackage(updateOwnerFromSysconfig);
++            } else if (oldUpdateOwner == null && updateOwnerFromSysconfig != null
++                    && mPm.mSettings.getDisabledSystemPkgLPr(pkgSetting.getPackageName()) == null) {
++                // ingres: also honor the sysconfig update owner after a dirty flash or
++                // "uninstall updates", as long as the system copy is the active one. Once the
++                // user approves an update from another installer the app becomes an updated
++                // system app and the owner stays cleared, as in AOSP.
++                pkgSetting.setUpdateOwnerPackage(updateOwnerFromSysconfig);
+             } else {
+                 pkgSetting.setUpdateOwnerPackage(null);
+             }
+-- 
+2.43.0
+
