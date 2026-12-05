@@ -45,7 +45,7 @@
 #                      bawaan (lineage-24.0-a17) sudah Linux 5.10.276 (rilis final 5.10), jadi build biasa tidak
 #                      memerlukan opsi ini. Berlaku saat sync (perintah 1/4); zip diberi akhiran
 #                      -KernelLTS-test. Sync berikutnya tanpa KERNEL_LTS=1 kembali ke kernel bawaan.
-#   KERNEL66=1         PERCOBAAN: kernel Linux 6.6 (basis cupid-development/Arian, kleaf) dibuild
+#   KERNEL66=1         kernel Linux 6.6 (basis cupid-development/Arian, kleaf) dibuild
 #                      di dalam source ROM. Berlaku saat sync (perintah 1/4): device ingres branch
 #                      evox-cnb-6.6, common lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6
 #                      (+~15 GB). Zip diberi akhiran -Kernel66-test. Sync berikutnya tanpa
@@ -868,6 +868,50 @@ kernel_branch() {
 }
 
 # ------------------------------------------------------------------ sync
+# Daftar commit source kernel 6.6 + cek perbaikan penting (hanya membaca).
+# Tiap baris: path di source ; repo GitHub ; branch
+SRC66_REPOS=(
+    "$KERNEL66_DIR/sm8450-kernel;kingD2N/android_kernel_xiaomi_sm8450-6.6;lineage-24.0-6.6;kernel"
+    "$KERNEL66_DIR/sm8450-devicetrees;kingD2N/android_kernel_xiaomi_sm8450-devicetrees;lineage-24.0-6.6;devicetree"
+    "$KERNEL66_DIR/sm8450-modules;cupid-development/android_kernel_xiaomi_sm8450-modules-6.6;lineage-24.0-6.6;modul vendor"
+    "device/xiaomi/sm8450-common;kingD2N/Ingres_device_xiaomi_sm8450-common;lineage-24.0-6.6;sm8450-common"
+    "device/xiaomi/ingres;kingD2N/android_device_xiaomi_ingres-old;evox-cnb-6.6;device ingres"
+    "vendor/xiaomi/ingres;kingD2N/proprietary_vendor_xiaomi_ingres;lineage-24.0-6.6;vendor ingres"
+)
+cek_source66() {
+    kernel66_synced || return 0
+    local e path repo br label loc rem subj lama=0 fsbad=0
+    echo
+    info "Source kernel 6.6 (commit di server vs GitHub):"
+    for e in "${SRC66_REPOS[@]}"; do
+        IFS=';' read -r path repo br label <<<"$e"
+        loc=$(git -C "$SRC/$path" rev-parse HEAD 2>/dev/null)
+        subj=$(git -C "$SRC/$path" log -1 --format='%s' 2>/dev/null | cut -c1-48)
+        rem=$(timeout 20 git ls-remote "https://github.com/$repo" "refs/heads/$br" 2>/dev/null | cut -c1-40)
+        if [ -z "$loc" ]; then
+            printf '  \033[1;31m%-14s belum ada\033[0m\n' "$label"; lama=1
+        elif [ -z "$rem" ]; then
+            printf '  %-14s %s  %s  [GitHub tidak terbaca]\n' "$label" "${loc:0:9}" "$subj"
+        elif [ "$loc" = "$rem" ]; then
+            printf '  %-14s %s  %s  \033[1;32m[terbaru]\033[0m\n' "$label" "${loc:0:9}" "$subj"
+        else
+            printf '  %-14s %s  %s  \033[1;33m[LAMA, GitHub: %s]\033[0m\n' "$label" "${loc:0:9}" "$subj" "${rem:0:9}"; lama=1
+        fi
+    done
+    # perbaikan bootloop 6 Des 2026: fstab tanpa enkripsi harus sama dengan fstab 6.6
+    local fs="$SRC/device/xiaomi/sm8450-common/rootdir/etc/fstab_decrypt.qcom"
+    if [ "${DECRYPT:-1}" != 0 ] && [ -f "$fs" ]; then
+        if grep -q '^system_dlkm' "$fs" && grep -q 'by-name/vbmeta ' "$fs"; then
+            ok "fstab tanpa enkripsi sudah versi 6.6 (system_dlkm + vbmeta)"
+        else
+            err "fstab_decrypt.qcom masih versi lama -> ROM akan bootloop. Jalankan sync dulu"; lama=1; fsbad=1
+        fi
+    fi
+    [ "$lama" = 0 ] || info "Ada source yang belum terbaru: pilih 1) sync + build atau 4) sync saja"
+    echo
+    return "$fsbad"
+}
+
 do_sync() {
     # aturan server: maksimal 2 source ROM per akun (termasuk ROM ini)
     local other others="" n_other=0
@@ -909,7 +953,7 @@ do_sync() {
         check_disk 60
         curl -fsSL -o .repo/local_manifests/evox.xml "$MANIFEST66_URL?$(date +%s)" || { err "Gagal unduh local manifest kernel 6.6"; exit 1; }
         kernel66_synced || { err "Local manifest kernel 6.6 tidak valid"; exit 1; }
-        info "PERCOBAAN: kernel Linux 6.6 (basis Arian/cupid-development) di $KERNEL66_PATH"
+        info "Kernel Linux 6.6 (basis Arian/cupid-development) di $KERNEL66_PATH"
     else
         curl -fsSL -o .repo/local_manifests/evox.xml "$MANIFEST_URL?$(date +%s)" || { err "Gagal unduh local manifest"; exit 1; }
     fi
@@ -970,6 +1014,7 @@ do_sync() {
     move_leftovers
     patch_source
     verify_launcher_overlay || err "Periksa tambalan launcher sebelum build"
+    cek_source66 || { err "Sync selesai tapi fstab 6.6 masih lama, build dihentikan. Ulangi sync"; exit 1; }
     ok "Source siap di $SRC"
 }
 
@@ -1124,7 +1169,8 @@ do_build() {
     if kernel66_synced; then
         LTS_TAG="-Kernel66-test"
         ksub=$(sed -n 's/^SUBLEVEL = //p' "$KERNEL66_DIR/sm8450-kernel/Makefile" 2>/dev/null)
-        info "Kernel: PERCOBAAN Linux 6.6.$ksub ($(git -C "$KERNEL66_DIR/sm8450-kernel" log -1 --format='%h' 2>/dev/null)), hasil diberi akhiran $LTS_TAG"
+        info "Kernel: Linux 6.6.$ksub basis Arian ($(git -C "$KERNEL66_DIR/sm8450-kernel" log -1 --format='%h' 2>/dev/null)), hasil diberi akhiran $LTS_TAG"
+        if [ "$CMD" = build ] && ! cek_source66; then err "Build dihentikan supaya tidak membuang waktu"; exit 1; fi
         [ "${KERNEL66:-0}" = 1 ] || info "Source masih kernel 6.6 dari sync sebelumnya; kembali ke 5.10: sync (perintah 4) tanpa KERNEL66=1"
     elif [ "$kb" = "$KERNEL_LTS_BRANCH" ] || [ "$kb" = "$KERNEL_LTS_OLD" ]; then
         LTS_TAG="-KernelLTS-test"
