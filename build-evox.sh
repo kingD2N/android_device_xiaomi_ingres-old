@@ -174,7 +174,7 @@ claim_source() {
 }
 
 # ------------------------------------------- selalu jalan di dalam byobu
-if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" != "reset-ingres" ]; then
+if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" != "reset-ingres" ] && [ "$CMD" != "cek66" ]; then
     command -v byobu >/dev/null || { err "byobu tidak ada di server"; exit 1; }
     case "$CMD" in all|sync|build) ensure_idle ;; esac
     if byobu ls 2>/dev/null | grep -q "^$SESSION"; then
@@ -1325,6 +1325,9 @@ case "$CMD" in
     sync)  check_tools; do_sync ;;
     build) check_tools; do_build ;;
     upload) do_upload ;;
+    cek66)
+        kernel66_synced || { info "Source EvoX di $SRC belum kernel 6.6 (pilih EvoX + kernel 6.6 -> sync)"; exit 0; }
+        cek_source66 ;;
     reset-ingres)
         cd "$SRC" 2>/dev/null || { err "Folder $SRC tidak ada"; exit 1; }
         for d in device/xiaomi/ingres device/xiaomi/sm8450-common hardware/xiaomi \
@@ -1340,5 +1343,5 @@ case "$CMD" in
         rm -rf "${SRC:?}/out" "$HASIL_DIR"
         ok "Bersih. Ruang disk kosong: $(df -h --output=avail "$HOME" | tail -n 1)"
         ;;
-    *) err "Perintah tidak dikenal: $CMD (pakai: all | sync | build | upload | clean | status | bersih | reset-ingres)"; exit 1 ;;
+    *) err "Perintah tidak dikenal: $CMD (pakai: all | sync | build | upload | clean | status | bersih | reset-ingres | cek66)"; exit 1 ;;
 esac
