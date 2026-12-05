@@ -34,6 +34,8 @@
 #   GAME_DASHBOARD=1   build GApps tetap memasang Game Dashboard Google (ikon stik di game;
 #                      default: dibuang)
 #   INSTALLER_BLUR=0   pemasang aplikasi (tampilan Lunaris) tanpa blur di belakang dialog
+#   GLIMPSE=0          build GApps tanpa Glimpse (default: galeri EvoX Glimpse dipasang di
+#                      samping Google Photos)
 #   GBOARD_STOCK=1     build GApps pakai Gboard bawaan GMS (default: Gboard ingres = Gboard Patches
 #                      + setelan bawaan kingD2N, dari rilis gboard-ingres di kingD2N/APK; Play Store
 #                      tidak bisa menimpanya diam-diam, update manual perlu konfirmasi)
@@ -170,7 +172,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -468,6 +470,37 @@ drop_google_installer() {
     return 0
 }
 
+# Glimpse (galeri EvoX vanilla, dari LineageOS) di samping Google Photos. device.mk memasang
+# Glimpse, tapi modul Photos di vendor/gms menimpanya (LOCAL_OVERRIDES_PACKAGES / overrides
+# berisi Glimpse) sehingga Glimpse dibuang dari build GApps. Tambalan: Glimpse dicabut dari
+# daftar override Photos. GLIMPSE=0 = tanpa Glimpse (perilaku asli EvoX GApps).
+unpatch_glimpse() {
+    git -C vendor/gms checkout -q -- 'product/packages/apps/Photos*' 2>/dev/null || true
+}
+fix_glimpse() {
+    if [ "${GLIMPSE:-1}" = 0 ]; then
+        unpatch_glimpse
+        return 0
+    fi
+    local f changed=0
+    for f in vendor/gms/product/packages/apps/Photos*/Android.mk; do
+        [ -f "$f" ] || continue
+        if grep -Eq '^LOCAL_OVERRIDES_PACKAGES.*[[:space:]]Glimpse([[:space:]]|$)' "$f"; then
+            sed -Ei '/^LOCAL_OVERRIDES_PACKAGES/s/[[:space:]]Glimpse([[:space:]]|$)/\1/' "$f"
+            changed=1
+        fi
+    done
+    for f in vendor/gms/product/packages/apps/Photos*/Android.bp; do
+        [ -f "$f" ] || continue
+        if grep -q '"Glimpse"' "$f"; then
+            sed -i 's/"Glimpse",\?//' "$f"
+            changed=1
+        fi
+    done
+    [ $changed = 1 ] && info "Tambalan: Glimpse (galeri EvoX) dipasang di samping Google Photos (GLIMPSE=0 = tanpa)"
+    return 0
+}
+
 # Gboard ingres: Gboard Patches (jasonwu1994/Gboard-patches) + "Ingres default settings"
 # (setelan Gboard Patches bawaan dipulihkan sekali saat Gboard pertama dibuka; setelan pengguna
 # tidak pernah ditimpa). Dibuat workflow gboard-ingres.yml di kingD2N/APK, rilis tetap
@@ -583,6 +616,7 @@ unpatch_source() {
     unpatch_signing
     unpatch_installer_blur
     unpatch_gboard
+    unpatch_glimpse
     if [ -f "$PI_PATCH" ] && git -C frameworks/base apply --check -R "$PI_PATCH" 2>/dev/null; then
         git -C frameworks/base apply -R "$PI_PATCH" || true
     fi
@@ -804,6 +838,7 @@ patch_source() {
     fix_pixel_launcher
     fix_ambient_streaming
     fix_gboard
+    fix_glimpse
     fix_omnijaws_strings
     drop_gamespace
     drop_game_dashboard

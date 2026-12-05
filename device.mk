@@ -46,8 +46,9 @@ PRODUCT_PACKAGES += \
     NfcResIngres \
     SettingsResIngres
 
-# Galeri bawaan EvoX (Glimpse). EvoX hanya memasangnya di build vanilla;
-# di build GApps ikut dipasang di samping Google Photos.
+# Galeri bawaan EvoX (Glimpse). EvoX hanya memasangnya di build vanilla, dan di build GApps
+# Google Photos menimpanya; build-evox.sh (fix_glimpse) mencabut Glimpse dari daftar override
+# Photos sehingga Glimpse ikut terpasang di samping Google Photos.
 PRODUCT_PACKAGES += \
     Glimpse
 
