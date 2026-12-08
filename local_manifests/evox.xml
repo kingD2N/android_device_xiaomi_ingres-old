@@ -30,8 +30,9 @@
   <project name="android_kernel_xiaomi_sm8450-6.6" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-kernel" remote="d2n" revision="lineage-24.0-6.6" clone-depth="1" />
   <!-- Devicetree 6.6 (basis cupid-development + overlay ingres) -->
   <project name="android_kernel_xiaomi_sm8450-devicetrees" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-devicetrees" remote="d2n" revision="lineage-24.0-6.6" clone-depth="1" />
-  <!-- Modul vendor 6.6 dan target build kleaf (cupid-development, sudah ada target audio ingres) -->
-  <project name="cupid-development/android_kernel_xiaomi_sm8450-modules-6.6" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-modules" remote="gh" revision="lineage-24.0-6.6" clone-depth="1" />
+  <!-- Modul vendor 6.6 (fork cupid-development + flag mode command DSC untuk panel ingres) -->
+  <project name="android_kernel_xiaomi_sm8450-modules-6.6" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-modules" remote="d2n" revision="lineage-24.0-6.6" clone-depth="1" />
+  <!-- Target build kleaf (cupid-development, sudah ada target audio ingres) -->
   <project name="cupid-development/android_kernel_xiaomi_sm8450-build-6.6" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-build" remote="gh" revision="lineage-24.0-6.6" />
 
   <!-- Paket tambahan: GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera -->
