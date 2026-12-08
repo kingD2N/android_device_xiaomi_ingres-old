@@ -801,6 +801,7 @@ K66_NAMES="kernel/build platform/build/bazel_common_rules kernel/common kernel/c
  platform/external/toybox platform/external/zlib platform/external/zopfli
  kingD2N/Linux_6.6 Linux_6.6
  android_kernel_xiaomi_sm8450-6.6 cupid-development/android_kernel_xiaomi_sm8450-modules-6.6
+ android_kernel_xiaomi_sm8450-modules-6.6
  cupid-development/android_kernel_xiaomi_sm8450-build-6.6 cupid-development/proprietary_vendor_xiaomi_sm8450-common"
 # source masih hasil sync kernel 6.6 percobaan lama (kernel-6.6.0)? (dari local manifest sync terakhir)
 kernel66_left() {
@@ -873,7 +874,7 @@ kernel_branch() {
 SRC66_REPOS=(
     "$KERNEL66_DIR/sm8450-kernel;kingD2N/android_kernel_xiaomi_sm8450-6.6;lineage-24.0-6.6;kernel"
     "$KERNEL66_DIR/sm8450-devicetrees;kingD2N/android_kernel_xiaomi_sm8450-devicetrees;lineage-24.0-6.6;devicetree"
-    "$KERNEL66_DIR/sm8450-modules;cupid-development/android_kernel_xiaomi_sm8450-modules-6.6;lineage-24.0-6.6;modul vendor"
+    "$KERNEL66_DIR/sm8450-modules;kingD2N/android_kernel_xiaomi_sm8450-modules-6.6;lineage-24.0-6.6;modul vendor"
     "device/xiaomi/sm8450-common;kingD2N/Ingres_device_xiaomi_sm8450-common;lineage-24.0-6.6;sm8450-common"
     "device/xiaomi/ingres;kingD2N/android_device_xiaomi_ingres-old;evox-cnb-6.6;device ingres"
     "vendor/xiaomi/ingres;kingD2N/proprietary_vendor_xiaomi_ingres;lineage-24.0-6.6;vendor ingres"
