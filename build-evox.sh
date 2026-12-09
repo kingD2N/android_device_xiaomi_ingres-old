@@ -620,6 +620,7 @@ drop_game_dashboard() {
 }
 
 unpatch_source() {
+    unpatch_displayqos
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
@@ -732,6 +733,43 @@ fix_dv_cfg() {
         -e 's/^Tmin = .*/Tmin = 0.005/' \
         -e 's/^TPrimaries = .*/TPrimaries = 0.680 0.320 0.265 0.690 0.150 0.060 0.3127 0.3290/' "$DV_CFG"
     grep -q "^Tmax = $DV_TMAX\$" "$DV_CFG" && info "Tambalan: Dolby Vision memakai batas layar POCO F4 GT ($DV_TMAX nit, DCI-P3)"
+    return 0
+}
+# Kernel 6.6: libdisplayqos.so (blob HAL parrot 6.6 dari vendor sm8450-common cupid-development)
+# sudah ditambal pengelolanya supaya QOSParserImpl::DetermineXML hanya mengenal DPU 0x80050000
+# (cape/SM8475) untuk DPU8__.xml. Ingres = waipio (SM8450) = DPU 0x80010000, jadi XML tidak
+# dimuat: SDM menolak semua lapisan ("QoS validation failed", clock tak terhingga) dan seluruh
+# komposisi jatuh ke GPU (patah-patah, blur berat). Ganti 1 instruksi di 0x14218:
+# mov w8,#0x80050000 (a8 00 b0 52) -> mov w8,#0x80010000 (28 00 b0 52).
+# Diuji di HP 10 Des 2026 (fps66n): semua lapisan DEVICE, "QoS validation failed" 0.
+# Hanya untuk blob dengan sha1 yang cocok; blob lain (kernel 5.10 / versi baru) dilewati.
+DQOS_LIB=vendor/xiaomi/sm8450-common/proprietary/vendor/lib64/libdisplayqos.so
+unpatch_displayqos() {
+    [ -f "$DQOS_LIB" ] || return 0
+    git -C vendor/xiaomi/sm8450-common checkout -q -- proprietary/vendor/lib64/libdisplayqos.so 2>/dev/null
+    return 0
+}
+fix_displayqos() {
+    [ -f "$DQOS_LIB" ] || return 0
+    local r=0
+    python3 - "$DQOS_LIB" <<'PY' || r=$?
+import hashlib, sys
+p = sys.argv[1]
+d = bytearray(open(p, 'rb').read())
+sha = hashlib.sha1(d).hexdigest()
+OFF, ASLI, BARU = 0x14218, bytes.fromhex('a800b052'), bytes.fromhex('2800b052')
+if sha == 'cc1ad235f3f900c4a07d51f8f1e360ad668cec5e':
+    sys.exit(3)                          # sudah ditambal
+if sha != 'f343cea67a30e7417e26d6e7048ca5bcf1c0e839' or d[OFF:OFF + 4] != ASLI:
+    sys.exit(2)                          # blob lain, jangan disentuh
+d[OFF:OFF + 4] = BARU
+open(p, 'wb').write(d)
+PY
+    case $r in
+        0|3) info "Tambalan: libdisplayqos mengenal DPU waipio 0x80010000 (komposisi hardware layar aktif)" ;;
+        2) info "libdisplayqos bukan blob parrot 6.6 yang dikenal, tambalan DPU dilewati" ;;
+        *) err "Tambalan libdisplayqos gagal (kode $r)" ;;
+    esac
     return 0
 }
 # OmniJaws (cuaca) EvoX kadang lebih dulu memakai string baru daripada packages/resources/apps.
@@ -848,6 +886,7 @@ clean_kernel66() {
 }
 
 patch_source() {
+    fix_displayqos
     fix_dv_cfg
     fix_aod_fade
     fix_dolby_vision
