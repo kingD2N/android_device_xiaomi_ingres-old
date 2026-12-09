@@ -11,14 +11,27 @@ INGRES_ADDONS_PARTS := true
 # Inherit from xiaomi sm8450-common
 $(call inherit-product, device/xiaomi/sm8450-common/common.mk)
 
+# HDR dan kecerahan adaptif: di kernel 6.6 ID layar ingres ...170 (port 130), sama dengan
+# ROM stock, jadi yang terbaca file stock display_id_...170 dari vendor ingres. File itu
+# memakai ambientLightHorizon MIUI (3000/1000 ms), akibatnya kecerahan adaptif tidak bisa
+# turun lagi setelah terang. Pakai konfigurasi HDR ingres dari addons (tanpa tag itu).
+# Harus sebelum vendor ingres: untuk tujuan yang sama, PRODUCT_COPY_FILES pertama yang dipakai.
+ifneq ($(wildcard vendor/ingres/addons/displayconfig/display_ingres.xml),)
+PRODUCT_COPY_FILES += \
+    vendor/ingres/addons/displayconfig/display_ingres.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_id_4630946545580055170.xml \
+    vendor/ingres/addons/displayconfig/display_ingres.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_port_130.xml
+endif
+
 # Inherit from the proprietary version
 $(call inherit-product, vendor/xiaomi/ingres/ingres-vendor.mk)
 
 # Paket tambahan: GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera
 # (vendor/ingres/addons, lihat local manifest)
 INGRES_ADDONS_ROM := los
-# Kernel 6.6 (uji boot): Dolby dimatikan dulu. Stack audio 6.6 (HAL AIDL parrot) belum punya
-# registrasi efek Dolby/JamesDSP seperti di 5.10; dinyalakan lagi setelah ROM 6.6 boot.
+# Kernel 6.6: efek suara Dolby (Lunaris) belum bisa. HAL efek AIDL 6.6
+# (libaudioeffecthal.qti) hanya memuat library efek AIDL (createEffect/queryEffect),
+# sedangkan libswdap/libswgamedap/libswvqe Dolby hanya punya antarmuka lama (AELI) yang
+# di 5.10 dimuat lewat audio_effects.xml. Perlu jembatan AELI -> AIDL dulu.
 INGRES_ADDONS_DOLBY := false
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
