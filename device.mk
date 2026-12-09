@@ -8,6 +8,40 @@
 # sm8450-common: sakelar "High touch polling rate" di Setelan dipindah ke Ingres Parts (lihat common.mk).
 INGRES_ADDONS_PARTS := true
 
+# Dolby (kernel 6.6): Dolby Atmos AIDL dari Evolution X (hardware/dolby cnb-aidl: blob DAX3
+# Sony Xperia 1 VII, DAP software, aplikasi Dolby berbasis Lunaris) + Dolby Vision AIDL.
+# Sama dengan EvoX POCO F5 (marble) di sm8450-common cnb-6.6. Dolby lama (libswdap dll.) hanya
+# punya antarmuka AELI, sedangkan HAL efek 6.6 hanya memuat efek AIDL.
+# Matikan semua: INGRES_ADDONS_DOLBY := false (di sini dan BoardConfig.mk).
+# Matikan Dolby Vision saja: INGRES_DOLBY_VISION := false.
+# Harus sebelum sm8450-common: untuk tujuan yang sama, PRODUCT_COPY_FILES pertama yang dipakai
+# (audio_effects_config.xml qcom parrot dari common, media_codecs_taro.xml dari vendor common).
+INGRES_ADDONS_DOLBY := true
+INGRES_DOLBY_VISION ?= true
+ifeq ($(INGRES_ADDONS_DOLBY),true)
+TARGET_INCLUDES_DolbyVision := $(INGRES_DOLBY_VISION)
+$(foreach sku, taro diwali cape ukee parrot, \
+    $(eval PRODUCT_COPY_FILES += \
+        $(LOCAL_PATH)/audio/audio_effects_config_dolby.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_$(sku)/audio_effects_config.xml))
+ifeq ($(INGRES_DOLBY_VISION),true)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/media/media_codecs_taro_dolby_vision.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_taro.xml
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.vendor.display.dolbyvision.support=true
+else
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/media/media_codecs_taro_dolby.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_taro.xml
+endif
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.vendor.audio.dolby.dax.disable.fast.check=true \
+    ro.vendor.audio.dolby.dax.support=true \
+    ro.vendor.audio.dolby.surround.enable=true \
+    audio.spatializer.pose_predictor_type=2 \
+    audio.spatializer.prediction_duration_ms=50 \
+    ro.audio.spatializer_enabled=true \
+    ro.audio.stereo_spatialization_enabled=true
+endif
+
 # Inherit from xiaomi sm8450-common
 $(call inherit-product, device/xiaomi/sm8450-common/common.mk)
 
@@ -28,11 +62,8 @@ $(call inherit-product, vendor/xiaomi/ingres/ingres-vendor.mk)
 # Paket tambahan: GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera
 # (vendor/ingres/addons, lihat local manifest)
 INGRES_ADDONS_ROM := los
-# Kernel 6.6: efek suara Dolby (Lunaris) belum bisa. HAL efek AIDL 6.6
-# (libaudioeffecthal.qti) hanya memuat library efek AIDL (createEffect/queryEffect),
-# sedangkan libswdap/libswgamedap/libswvqe Dolby hanya punya antarmuka lama (AELI) yang
-# di 5.10 dimuat lewat audio_effects.xml. Perlu jembatan AELI -> AIDL dulu.
-INGRES_ADDONS_DOLBY := false
+# Dolby: INGRES_ADDONS_DOLBY diset di atas (sebelum sm8450-common); addons mewarisi
+# hardware/dolby/dolby.mk (cnb-aidl).
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
 # SELinux Treble Labeling (Android 17): label app GameKeys/MIUI Camera/Dolby dari

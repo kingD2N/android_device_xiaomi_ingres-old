@@ -41,4 +41,12 @@ TARGET_SCREEN_DENSITY := 395
 INGRES_ADDONS_ROM := los
 # Ingres Parts
 INGRES_ADDONS_PARTS := true
+# Dolby AIDL (hardware/dolby cnb-aidl), samakan dengan device.mk
+INGRES_ADDONS_DOLBY := true
 -include vendor/ingres/addons/BoardConfigAddons.mk
+
+ifeq ($(INGRES_ADDONS_DOLBY),true)
+# hardware/dolby memasang manifest VINTF Dolby Vision (DVS) lewat PRODUCT_COPY_FILES
+BUILD_BROKEN_VINTF_PRODUCT_COPY_FILES := true
+BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/dolby
+endif

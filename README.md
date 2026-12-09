@@ -91,3 +91,9 @@ Setiap build otomatis membawa: **GameKeys**, **LED** (app Leds + lampu status no
 **Dolby Lunaris**, **JamesDSP**, dan **MIUI Camera**. Sumbernya ada di local manifest
 (`vendor/ingres/addons` = [kingD2N/LED_ingres_for_Notifikasi_system](https://github.com/kingD2N/LED_ingres_for_Notifikasi_system/tree/addons) branch `addons`).
 Matikan satu paket di `device.mk` sebelum baris addons, misal `INGRES_ADDONS_MIUICAMERA := false`.
+
+Kernel 6.6 (branch ini): Dolby memakai stack AIDL Evolution X
+([Evolution-X-Devices/hardware_dolby](https://github.com/Evolution-X-Devices/hardware_dolby/tree/cnb-aidl) branch `cnb-aidl`):
+Dolby Atmos, aplikasi Dolby berbasis Lunaris, Spatial Audio, dan Dolby Vision. JamesDSP tidak dipasang.
+Matikan Dolby dengan `INGRES_ADDONS_DOLBY := false` (di `device.mk` dan `BoardConfig.mk`),
+atau Dolby Vision saja dengan `INGRES_DOLBY_VISION := false`.
