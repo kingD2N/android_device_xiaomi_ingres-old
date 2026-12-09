@@ -965,6 +965,40 @@ clean_kernel66() {
     return 0
 }
 
+# gitdir proyek yang objek git-nya sudah hilang (mis. vendor/xiaomi/sm8450-common: objek
+# cupid-development dihapus clean_kernel66 saat kembali ke 5.10, tapi gitdir di path yang
+# sama masih menunjuk ke sana). repo --force-sync melewatkan symlink putus, jadi sync gagal
+# terus dengan "not a git repository". Hapus gitdir + checkout-nya, repo membuat ulang.
+fix_broken_gitdirs() {
+    local l g rel
+    [ -d "$SRC/.repo/projects" ] || return 0
+    while IFS= read -r l; do
+        [ -e "$l" ] && continue
+        g="${l%/objects}"
+        rel="${g#"$SRC/.repo/projects/"}"; rel="${rel%.git}"
+        case "$rel" in ""|/*|*..*) continue ;; esac
+        info "Gitdir rusak (objek git hilang), dibuat ulang saat sync: $rel"
+        rm -rf "${SRC:?}/$rel" "${SRC:?}/.repo/projects/$rel.git"
+    done < <(find "$SRC/.repo/projects" -name objects -type l 2>/dev/null)
+    return 0
+}
+
+# Proyek yang berganti repo asal antara 5.10 dan 6.6 harus ter-checkout tepat di revisi
+# manifest. Kalau sync-nya gagal, isinya masih versi kernel lain: jangan build.
+cek_checkout() {
+    local p h m bad=""
+    for p in vendor/xiaomi/sm8450-common hardware/dolby; do
+        [ -e "$SRC/$p/.git" ] || continue
+        h=$(git -C "$SRC/$p" rev-parse -q --verify HEAD 2>/dev/null) || h=""
+        m=$(git -C "$SRC/$p" rev-parse -q --verify "refs/remotes/m/$ROM_BRANCH" 2>/dev/null) || m=""
+        if [ -z "$h" ] || [ "$h" != "$m" ]; then bad="$bad $p"; fi
+    done
+    [ -z "$bad" ] && return 0
+    err "Checkout belum sesuai manifest (sisa sync gagal):$bad"
+    echo "   Sync ulang dulu: bash $SCRIPT sync" >&2
+    return 1
+}
+
 patch_source() {
     fix_displayqos
     fix_gcam
@@ -1095,6 +1129,7 @@ do_sync() {
 
     unpatch_source
     clean_kernel66
+    fix_broken_gitdirs
     local n rc synced=0 slog="$HOME/sync-evox.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
@@ -1125,6 +1160,7 @@ do_sync() {
         err "Masih ada checkout rusak. Jalankan: bash $SCRIPT reset-ingres  lalu  bash $SCRIPT"
         exit 1
     fi
+    cek_checkout || exit 1
 
     # pastikan bagian penting ingres benar-benar lengkap
     local kcheck="kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config" kproj="kernel/xiaomi/sm8450"
@@ -1264,6 +1300,7 @@ BZL
 # ----------------------------------------------------------------- build
 do_build() {
     cd "$SRC" 2>/dev/null && [ -f build/envsetup.sh ] || { err "Source belum ada. Jalankan: bash $SCRIPT sync"; exit 1; }
+    cek_checkout || exit 1
     if [ -d out/target/product/ingres ]; then check_disk 20; else check_disk 160; fi
 
     local jobs ram_gb
