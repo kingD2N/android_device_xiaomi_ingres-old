@@ -775,36 +775,24 @@ PY
 }
 # Kernel 6.6: GCam AGC 9.2.113 (com.agc.gcam92) menggantikan MIUI Camera (device tree
 # evox-cnb-6.6: INGRES_ADDONS_MIUICAMERA := false, PRODUCT_PACKAGES += GCamAGC bila modul ada).
-# APK (asli, tanda tangan AGC) diambil dari rilis kingD2N/APK "gcam-agc" (aset .apk, atau .zip
-# berisi .apk), disimpan di cache dan wajib cocok sha256 di bawah. Bisa juga ditaruh manual di
+# APK (asli, tanda tangan AGC) diambil dari rilis kingD2N/ALL-PROJECT-D2N "AGC", disimpan di
+# cache dan wajib cocok sha256 di bawah. Bisa juga ditaruh manual di
 # ~/.cache/ingres-gcam/GCam-AGC.apk. Pustaka native diekstrak ke lib/arm64 karena aplikasi
 # sistem yang belum diperbarui tidak mengekstrak pustaka dari APK (extractNativeLibs=true).
 # Hanya untuk source kernel 6.6. GCAM_SHA256=<sha256> untuk versi APK lain.
 GCAM_SHA256="${GCAM_SHA256:-f42d9d9160c388225ef3638f01031b704522cd81f06faa6de2d2552308e4079a}"
-GCAM_API="https://api.github.com/repos/kingD2N/APK/releases/tags/gcam-agc"
+GCAM_URL="${GCAM_URL:-https://github.com/kingD2N/ALL-PROJECT-D2N/releases/download/AGC/Kamera.9.2.113.585804376.14.apk}"
 GCAM_CACHE="$HOME/.cache/ingres-gcam"
 GCAM_DIR=vendor/ingres/gcam
 unpatch_gcam() {
     rm -rf "$GCAM_DIR"
 }
 gcam_get() {
-    local f="$GCAM_CACHE/GCam-AGC.apk" url tmp
+    local f="$GCAM_CACHE/GCam-AGC.apk"
     mkdir -p "$GCAM_CACHE"
     [ "$(sha256sum "$f" 2>/dev/null | awk '{print $1}')" = "$GCAM_SHA256" ] && return 0
-    url=$(curl -fsSL --retry 2 "$GCAM_API" 2>/dev/null \
-        | grep -o '"browser_download_url": *"[^"]*\.\(apk\|zip\)"' | head -n 1 | sed 's/.*"\(http[^"]*\)"/\1/')
-    [ -n "$url" ] || return 1
-    info "Unduh GCam AGC: ${url##*/}"
-    tmp="$GCAM_CACHE/unduhan.part"
-    curl -fL --retry 3 -o "$tmp" "$url" || { rm -f "$tmp"; return 1; }
-    case "$url" in
-        *.zip)
-            local apk
-            apk=$(unzip -Z1 "$tmp" 2>/dev/null | grep -i '\.apk$' | head -n 1)
-            [ -n "$apk" ] && unzip -p "$tmp" "$apk" > "$f.part" || { rm -f "$tmp" "$f.part"; return 1; }
-            rm -f "$tmp" ;;
-        *) mv -f "$tmp" "$f.part" ;;
-    esac
+    info "Unduh GCam AGC (${GCAM_URL##*/}, 426 MB)"
+    curl -fL --retry 3 -o "$f.part" "$GCAM_URL" || { rm -f "$f.part"; return 1; }
     if [ "$(sha256sum "$f.part" | awk '{print $1}')" != "$GCAM_SHA256" ]; then
         err "GCam AGC: sha256 tidak cocok dengan APK yang diharapkan"
         rm -f "$f.part"
@@ -823,7 +811,7 @@ fix_gcam() {
         return 0
     fi
     if ! gcam_get; then
-        err "GCam AGC belum tersedia (rilis kingD2N/APK gcam-agc / ~/.cache/ingres-gcam/GCam-AGC.apk): ROM tanpa GCam, kamera hanya Aperture"
+        err "GCam AGC gagal diunduh (rilis kingD2N/ALL-PROJECT-D2N AGC): ROM tanpa GCam, kamera hanya Aperture"
         unpatch_gcam
         return 0
     fi
