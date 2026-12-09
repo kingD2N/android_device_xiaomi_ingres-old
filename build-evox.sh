@@ -816,7 +816,8 @@ fix_gcam() {
         return 0
     fi
     local apk="$GCAM_CACHE/GCam-AGC.apk" libs l
-    if [ -f "$GCAM_DIR/GCamAGC.apk" ] && cmp -s "$apk" "$GCAM_DIR/GCamAGC.apk" && [ -f "$GCAM_DIR/Android.mk" ]; then
+    if [ -f "$GCAM_DIR/GCamAGC.apk" ] && cmp -s "$apk" "$GCAM_DIR/GCamAGC.apk" \
+        && grep -q '^LOCAL_REPLACE_PREBUILT_APK_INSTALLED' "$GCAM_DIR/Android.mk" 2>/dev/null; then
         info "Tambalan: GCam AGC (com.agc.gcam92) menggantikan MIUI Camera"
         return 0
     fi
@@ -841,6 +842,9 @@ LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_SUFFIX := \$(COMMON_ANDROID_PACKAGE_SUFFIX)
 LOCAL_SRC_FILES := GCamAGC.apk
+# APK dipasang apa adanya (tanpa uncompress .so / zipalign). GCam AGC memakai libpairipcore
+# (anti-ubah): APK yang diubah build system (426 -> 513 MB) membuatnya crash SIGSEGV.
+LOCAL_REPLACE_PREBUILT_APK_INSTALLED := \$(LOCAL_PATH)/GCamAGC.apk
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_PRODUCT_MODULE := true
 LOCAL_DEX_PREOPT := false
