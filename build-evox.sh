@@ -980,8 +980,12 @@ do_sync() {
         info "repo sync (percobaan $n/3)"
         repo sync -c -j8 --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
         [ "${PIPESTATUS[0]}" -eq 0 ] && break
-        if grep -q 'unsupported checkout state\|not a git repository\|already exists and is not' "$slog"; then
+        if grep -q 'unsupported checkout state\|not a git repository\|already exists and is not\|is different in .*/\.repo/projects/' "$slog"; then
             grep -o '/[^ :]*\.git: unsupported checkout state' "$slog" | sed 's/: unsupported checkout state//' \
+                | sort -u | while read -r d; do reset_project "$d"; done
+            # path sama tapi repo asal berganti (mis. hardware/dolby: sony-A17 di 5.10 <-> cnb-aidl
+            # di 6.6) -> "hooks is different in .repo/projects/X.git vs .repo/project-objects/Y.git"
+            sed -n 's#.* is different in .*/\.repo/projects/\(.*\)\.git vs .*#\1#p' "$slog" \
                 | sort -u | while read -r d; do reset_project "$d"; done
             continue
         fi
