@@ -621,6 +621,7 @@ drop_game_dashboard() {
 
 unpatch_source() {
     unpatch_displayqos
+    unpatch_gcam
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
@@ -772,6 +773,97 @@ PY
     esac
     return 0
 }
+# Kernel 6.6: GCam AGC 9.2.113 (com.agc.gcam92) menggantikan MIUI Camera (device tree
+# evox-cnb-6.6: INGRES_ADDONS_MIUICAMERA := false, PRODUCT_PACKAGES += GCamAGC bila modul ada).
+# APK (asli, tanda tangan AGC) diambil dari rilis kingD2N/APK "gcam-agc" (aset .apk, atau .zip
+# berisi .apk), disimpan di cache dan wajib cocok sha256 di bawah. Bisa juga ditaruh manual di
+# ~/.cache/ingres-gcam/GCam-AGC.apk. Pustaka native diekstrak ke lib/arm64 karena aplikasi
+# sistem yang belum diperbarui tidak mengekstrak pustaka dari APK (extractNativeLibs=true).
+# Hanya untuk source kernel 6.6. GCAM_SHA256=<sha256> untuk versi APK lain.
+GCAM_SHA256="${GCAM_SHA256:-f42d9d9160c388225ef3638f01031b704522cd81f06faa6de2d2552308e4079a}"
+GCAM_API="https://api.github.com/repos/kingD2N/APK/releases/tags/gcam-agc"
+GCAM_CACHE="$HOME/.cache/ingres-gcam"
+GCAM_DIR=vendor/ingres/gcam
+unpatch_gcam() {
+    rm -rf "$GCAM_DIR"
+}
+gcam_get() {
+    local f="$GCAM_CACHE/GCam-AGC.apk" url tmp
+    mkdir -p "$GCAM_CACHE"
+    [ "$(sha256sum "$f" 2>/dev/null | awk '{print $1}')" = "$GCAM_SHA256" ] && return 0
+    url=$(curl -fsSL --retry 2 "$GCAM_API" 2>/dev/null \
+        | grep -o '"browser_download_url": *"[^"]*\.\(apk\|zip\)"' | head -n 1 | sed 's/.*"\(http[^"]*\)"/\1/')
+    [ -n "$url" ] || return 1
+    info "Unduh GCam AGC: ${url##*/}"
+    tmp="$GCAM_CACHE/unduhan.part"
+    curl -fL --retry 3 -o "$tmp" "$url" || { rm -f "$tmp"; return 1; }
+    case "$url" in
+        *.zip)
+            local apk
+            apk=$(unzip -Z1 "$tmp" 2>/dev/null | grep -i '\.apk$' | head -n 1)
+            [ -n "$apk" ] && unzip -p "$tmp" "$apk" > "$f.part" || { rm -f "$tmp" "$f.part"; return 1; }
+            rm -f "$tmp" ;;
+        *) mv -f "$tmp" "$f.part" ;;
+    esac
+    if [ "$(sha256sum "$f.part" | awk '{print $1}')" != "$GCAM_SHA256" ]; then
+        err "GCam AGC: sha256 tidak cocok dengan APK yang diharapkan"
+        rm -f "$f.part"
+        return 1
+    fi
+    mv -f "$f.part" "$f"
+}
+fix_gcam() {
+    if ! kernel66_synced; then
+        unpatch_gcam
+        return 0
+    fi
+    if ! command -v unzip >/dev/null; then
+        err "GCam AGC dilewati: perintah unzip tidak ada di server"
+        unpatch_gcam
+        return 0
+    fi
+    if ! gcam_get; then
+        err "GCam AGC belum tersedia (rilis kingD2N/APK gcam-agc / ~/.cache/ingres-gcam/GCam-AGC.apk): ROM tanpa GCam, kamera hanya Aperture"
+        unpatch_gcam
+        return 0
+    fi
+    local apk="$GCAM_CACHE/GCam-AGC.apk" libs l
+    if [ -f "$GCAM_DIR/GCamAGC.apk" ] && cmp -s "$apk" "$GCAM_DIR/GCamAGC.apk" && [ -f "$GCAM_DIR/Android.mk" ]; then
+        info "Tambalan: GCam AGC (com.agc.gcam92) menggantikan MIUI Camera"
+        return 0
+    fi
+    rm -rf "$GCAM_DIR"
+    mkdir -p "$GCAM_DIR/lib/arm64"
+    cp -f "$apk" "$GCAM_DIR/GCamAGC.apk"
+    unzip -q -o -j "$GCAM_DIR/GCamAGC.apk" 'lib/arm64-v8a/*.so' -d "$GCAM_DIR/lib/arm64" || {
+        err "GCam AGC: pustaka native gagal diekstrak, ROM tanpa GCam"
+        unpatch_gcam
+        return 0
+    }
+    libs=""
+    for l in "$GCAM_DIR"/lib/arm64/*.so; do
+        libs="$libs \\"$'\n'"    lib/arm64/${l##*/}"
+    done
+    cat > "$GCAM_DIR/Android.mk" <<EOF
+# Dibuat build-evox.sh (fix_gcam), jangan diedit manual.
+LOCAL_PATH := \$(call my-dir)
+include \$(CLEAR_VARS)
+LOCAL_MODULE := GCamAGC
+LOCAL_MODULE_CLASS := APPS
+LOCAL_MODULE_TAGS := optional
+LOCAL_MODULE_SUFFIX := \$(COMMON_ANDROID_PACKAGE_SUFFIX)
+LOCAL_SRC_FILES := GCamAGC.apk
+LOCAL_CERTIFICATE := PRESIGNED
+LOCAL_PRODUCT_MODULE := true
+LOCAL_DEX_PREOPT := false
+LOCAL_ENFORCE_USES_LIBRARIES := false
+LOCAL_MULTILIB := 64
+LOCAL_PREBUILT_JNI_LIBS :=$libs
+include \$(BUILD_PREBUILT)
+EOF
+    info "Tambalan: GCam AGC (com.agc.gcam92) menggantikan MIUI Camera"
+}
+
 # OmniJaws (cuaca) EvoX kadang lebih dulu memakai string baru daripada packages/resources/apps.
 # 28 Nov 2026: tab per jam, notifikasi prakiraan, galat API key -> build gagal "unresolved
 # reference R.string.omnijaws_...". String yang belum ada ditambahkan ke resources (teks Inggris
@@ -887,6 +979,7 @@ clean_kernel66() {
 
 patch_source() {
     fix_displayqos
+    fix_gcam
     fix_dv_cfg
     fix_aod_fade
     fix_dolby_vision
