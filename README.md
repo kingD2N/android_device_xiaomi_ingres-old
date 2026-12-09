@@ -93,7 +93,7 @@ Setiap build otomatis membawa: **GameKeys**, **LED** (app Leds + lampu status no
 Matikan satu paket di `device.mk` sebelum baris addons, misal `INGRES_ADDONS_MIUICAMERA := false`.
 
 Kernel 6.6 (branch ini): Dolby memakai stack AIDL Evolution X
-([Evolution-X-Devices/hardware_dolby](https://github.com/Evolution-X-Devices/hardware_dolby/tree/cnb-aidl) branch `cnb-aidl`):
+([kingD2N/hardware_dolby](https://github.com/kingD2N/hardware_dolby/tree/cnb-aidl) branch `cnb-aidl`, fork dari Evolution-X-Devices):
 Dolby Atmos, aplikasi Dolby berbasis Lunaris, Spatial Audio (mati bawaan, nyalakan manual di
 Setelan > Suara), dan Dolby Vision. JamesDSP tidak dipasang.
 Matikan Dolby dengan `INGRES_ADDONS_DOLBY := false` (di `device.mk` dan `BoardConfig.mk`),
