@@ -77,7 +77,7 @@ INGRES_ADDONS_MIUICAMERA := false
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
 # Kamera: GCam AGC 9.2.113 (com.agc.gcam92) pengganti MIUI Camera. Modulnya dibuat
-# build-evox.sh (fix_gcam) di vendor/ingres/gcam dari rilis kingD2N/APK "gcam-agc"
+# build-evox.sh (fix_gcam) di vendor/ingres/gcam dari rilis kingD2N/ALL-PROJECT-D2N "AGC"
 # (sha256 dicek). Kalau APK belum tersedia, ROM tetap jadi tanpa GCam (kamera Aperture).
 ifneq ($(wildcard vendor/ingres/gcam/Android.mk),)
 PRODUCT_PACKAGES += GCamAGC
