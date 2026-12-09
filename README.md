@@ -94,6 +94,7 @@ Matikan satu paket di `device.mk` sebelum baris addons, misal `INGRES_ADDONS_MIU
 
 Kernel 6.6 (branch ini): Dolby memakai stack AIDL Evolution X
 ([Evolution-X-Devices/hardware_dolby](https://github.com/Evolution-X-Devices/hardware_dolby/tree/cnb-aidl) branch `cnb-aidl`):
-Dolby Atmos, aplikasi Dolby berbasis Lunaris, Spatial Audio, dan Dolby Vision. JamesDSP tidak dipasang.
+Dolby Atmos, aplikasi Dolby berbasis Lunaris, Spatial Audio (mati bawaan, nyalakan manual di
+Setelan > Suara), dan Dolby Vision. JamesDSP tidak dipasang.
 Matikan Dolby dengan `INGRES_ADDONS_DOLBY := false` (di `device.mk` dan `BoardConfig.mk`),
 atau Dolby Vision saja dengan `INGRES_DOLBY_VISION := false`.
