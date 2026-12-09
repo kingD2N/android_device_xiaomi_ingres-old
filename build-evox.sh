@@ -1095,11 +1095,12 @@ do_sync() {
 
     unpatch_source
     clean_kernel66
-    local n slog="$HOME/sync-evox.log"
+    local n rc synced=0 slog="$HOME/sync-evox.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
         repo sync -c -j8 --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
-        [ "${PIPESTATUS[0]}" -eq 0 ] && break
+        rc=${PIPESTATUS[0]}
+        if [ "$rc" -eq 0 ]; then synced=1; break; fi
         if grep -q 'unsupported checkout state\|not a git repository\|already exists and is not\|is different in .*/\.repo/projects/' "$slog"; then
             grep -o '/[^ :]*\.git: unsupported checkout state' "$slog" | sed 's/: unsupported checkout state//' \
                 | sort -u | while read -r d; do reset_project "$d"; done
@@ -1107,11 +1108,19 @@ do_sync() {
             # di 6.6) -> "hooks is different in .repo/projects/X.git vs .repo/project-objects/Y.git"
             sed -n 's#.* is different in .*/\.repo/projects/\(.*\)\.git vs .*#\1#p' "$slog" \
                 | sort -u | while read -r d; do reset_project "$d"; done
+            # path sama tapi repo asal berganti dan gitdir proyeknya hilang (mis.
+            # vendor/xiaomi/sm8450-common: Gurinbone di 5.10 <-> cupid-development di 6.6)
+            # -> "fatal: not a git repository: '<src>/.repo/projects/X.git'"
+            sed -n "s#.*not a git repository: '[^']*/\.repo/projects/\(.*\)\.git'.*#\1#p" "$slog" \
+                | sort -u | while read -r d; do reset_project "$d"; done
             continue
         fi
-        [ "$n" -eq 3 ] && { err "repo sync gagal 3 kali. Coba lagi nanti: bash $SCRIPT sync"; exit 1; }
-        sleep 30
+        [ "$n" -lt 3 ] && sleep 30
     done
+    if [ "$synced" != 1 ]; then
+        err "repo sync gagal 3 kali (log: $slog). Source belum siap, jangan build dulu. Ulangi: bash $SCRIPT sync"
+        exit 1
+    fi
     if grep -q 'unsupported checkout state' "$slog" 2>/dev/null; then
         err "Masih ada checkout rusak. Jalankan: bash $SCRIPT reset-ingres  lalu  bash $SCRIPT"
         exit 1
