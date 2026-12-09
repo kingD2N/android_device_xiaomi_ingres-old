@@ -35,10 +35,17 @@ endif
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.dolby.dax.disable.fast.check=true \
     ro.vendor.audio.dolby.dax.support=true \
-    ro.vendor.audio.dolby.surround.enable=true \
+    ro.vendor.audio.dolby.surround.enable=true
+# Spatial Audio Dolby tersedia tapi mati bawaan, dinyalakan manual per perangkat di
+# Setelan > Suara > Audio spasial. Bawaan AOSP menyalakannya untuk headset (binaural)
+# dan speaker (transaural), sehingga semua media lewat output spatializer; di 5.10
+# spatializer membuat suara kresek di speaker, headset dan Bluetooth (common a36f9f6).
+PRODUCT_VENDOR_PROPERTIES += \
     audio.spatializer.pose_predictor_type=2 \
     audio.spatializer.prediction_duration_ms=50 \
+    ro.audio.spatializer_binaural_enabled_default=false \
     ro.audio.spatializer_enabled=true \
+    ro.audio.spatializer_transaural_enabled_default=false \
     ro.audio.stereo_spatialization_enabled=true
 endif
 
