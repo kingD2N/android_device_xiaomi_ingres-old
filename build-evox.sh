@@ -1140,6 +1140,21 @@ do_sync() {
         repo sync -c -j8 --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
         rc=${PIPESTATUS[0]}
         if [ "$rc" -eq 0 ]; then synced=1; break; fi
+        # Checkout gagal (mis. prebuilts/clang/host/linux-x86 sesudah sync terputus: index.lock
+        # tertinggal / checkout setengah jadi). Tampilkan pesan aslinya sebagai bukti, lalu
+        # checkout + gitdir proyek itu dibuat ulang di percobaan berikutnya (objek git tetap).
+        local cfail d
+        cfail=$(awk '/^Failing repos \(checkout\):/ {f=1; next}
+            f && (/^Try re-running/ || /^=+$/ || /^$/ || /^error:/ || /^Failing repos/) {f=0}
+            f && NF {print $1}' "$slog" | sort -u)
+        while read -r d; do
+            [ -n "$d" ] || continue
+            info "Checkout gagal: $d. Pesan aslinya:"
+            grep -F -A3 -- "$d" "$slog" | grep -iE 'fatal|error|lock|unable|cannot|not a tree|no space|denied' \
+                | grep -vE '^(error: Unable to fully sync|error: Checking out|Try re-running|Repo command failed|Failing repos)' \
+                | awk '!s[$0]++' | head -n 6 | sed 's/^/      /'
+            reset_project "$d"
+        done <<<"$cfail"
         if grep -q 'unsupported checkout state\|not a git repository\|already exists and is not\|is different in .*/\.repo/projects/' "$slog"; then
             grep -o '/[^ :]*\.git: unsupported checkout state' "$slog" | sed 's/: unsupported checkout state//' \
                 | sort -u | while read -r d; do reset_project "$d"; done
