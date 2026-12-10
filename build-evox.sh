@@ -858,8 +858,10 @@ fix_gpu_driver() {
     fi
     info "Tambalan: driver GPU Adreno V@0800.77 (11-06-2026) menggantikan V@0800.70"
 }
-# Kernel 6.6: GCam AGC 9.2.113 (com.agc.gcam92) menggantikan MIUI Camera (device tree
-# evox-cnb-6.6: INGRES_ADDONS_MIUICAMERA := false, PRODUCT_PACKAGES += GCamAGC bila modul ada).
+# Kernel 6.6, opsional (GCAM=1): GCam AGC 9.2.113 (com.agc.gcam92). Kamera bawaan 6.6 = MIUI
+# Camera; device tree evox-cnb-6.6 memasang GCamAGC hanya kalau modul vendor/ingres/gcam ada.
+# Tanpa GCAM=1 folder itu dihapus (sync maupun build), dan file GCam hasil build lama di out/
+# dihapus otomatis oleh build system karena tidak lagi termasuk paket yang dipasang.
 # APK (asli, tanda tangan AGC) diambil dari rilis kingD2N/ALL-PROJECT-D2N "AGC", disimpan di
 # cache dan wajib cocok sha256 di bawah. Bisa juga ditaruh manual di
 # ~/.cache/ingres-gcam/GCam-AGC.apk. Pustaka native diekstrak ke lib/arm64 karena aplikasi
