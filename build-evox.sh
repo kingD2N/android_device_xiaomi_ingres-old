@@ -50,6 +50,9 @@
 #                      evox-cnb-6.6, common lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6
 #                      (+~15 GB). Zip diberi akhiran -Kernel66-test. Sync berikutnya tanpa
 #                      KERNEL66=1 kembali ke kernel 5.10 dan sisa 6.6 dihapus.
+#   GPU_DRIVER=0       kernel 6.6: pakai driver GPU bawaan vendor (V@0800.70); bawaan build ini
+#                      driver Adreno V@0800.77 (teruji 10/12/2026)
+#   GCAM=1             kernel 6.6: pasang GCam AGC (bawaan: MIUI Camera, tanpa GCam)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -181,7 +184,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}' GPU_DRIVER='${GPU_DRIVER:-1}' GCAM='${GCAM:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -621,6 +624,7 @@ drop_game_dashboard() {
 
 unpatch_source() {
     unpatch_displayqos
+    unpatch_gpu_driver
     unpatch_gcam
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -773,6 +777,87 @@ PY
     esac
     return 0
 }
+# Kernel 6.6: driver GPU Adreno V@0800.77 (Qualcomm, 11-06-2026, dari OnePlus 13 SM8750 kernel 6.6)
+# menggantikan V@0800.70 bawaan vendor common 6.6 (cupid-development). Teruji di HP 10/12/2026
+# lewat modul uji. Satu keluarga (LA.VENDOR.15.4): nama, soname dan NEEDED ke-17 library sama
+# persis, firmware GPU (a730_sqe.fw, gmu) tidak diubah. Blob dari TheMuppets (commit dipatok),
+# wajib cocok sha256, disimpan di cache. GPU_DRIVER=0 = driver bawaan.
+# Catatan: V@0842.53 (SM8850, LA.VENDOR.16.2 kernel 6.12) TIDAK cocok dengan KGSL 6.6:
+# SurfaceFlinger abort "no suitable EGLConfig found" -> bootloop.
+GPU_RAW="https://raw.githubusercontent.com/TheMuppets/proprietary_vendor_oneplus_sm8750-common/7f907ffcc2832d029e0b8430431b7c421732ddcc/proprietary/vendor/lib64"
+GPU_CACHE="$HOME/.cache/ingres-gpu-0800.77"
+GPU_DIR=vendor/xiaomi/sm8450-common/proprietary/vendor/lib64
+GPU_ASLI=f328fce5461ab21d0007f0d6abfc27fa0380c8e654ca52cf856435afa9f6dc2e   # libGLESv2_adreno V@0800.70
+GPU_LIBS="24f504f68f4a74e60d77e51fdb24871ccbd9bdc149c9660a60e121153c076974 egl/libEGL_adreno.so
+281e53fda67dfb040dd346db369612ba90240096cc4a1dc09c7638dc07f8aeaa egl/libGLESv1_CM_adreno.so
+42284e043ca788caa1e636db6b09e58cc30a1a34c64d0ae540b8a3b3fc5e19a6 egl/libGLESv2_adreno.so
+f61f96435551277e59722a8c1d82f95a78417b80a6af6dfe5b695627d3073d08 egl/libVkLayer_ADRENO_qprofiler.so
+2387f717bf65de8b54a676daf9ca1f191e81d89c051f4f38e8cf52c71af92af9 egl/libq3dtools_adreno.so
+7e926b7fc5c872ddff9924181ca70b98ff65bdff6292bf03245f1fa911428d6d egl/libq3dtools_esx.so
+6e05f86680f5b695e425d1b1c967e33c635f2866443f5d3b241c4303ae03ad32 hw/vulkan.adreno.so
+ce625a275a8a5a0300401d69d8e406f626913ff9a10bb857fa1879f08bf77326 libCB.so
+cd35cf1ecbfb2053e45566421aa605f819b69ceb5264706ed4feb15bed0942f9 libOpenCL.so
+7571bd91b0bb8cad06ce50873865c4161778aa0bf3d2af159a9098a5aa7497ac libOpenCL_adreno.so
+45a2a845b5d247ce412a2244b47fbc8106cde92ce5c4809a1821ad50a5e61abb libadreno_app_profiles.so
+e891e974c218a73884298216be63c36a988f284356db62e0300554d954ee46c0 libadreno_compiler_cl.so
+470d8eb583288c4e3d75e763f29e84666fc6962294ab76cf419ecaa216743121 libadreno_utils.so
+8b3f67904a4ebe21aaa5a854cc675756fc54ebe32ec667ca08d711dafafdd4a0 libgpudataproducer.so
+7333c3fb17f04130a18ca5991616cf525ac1c0934e8c5b9781a0500b012059c2 libgsl.so
+2667ea06f9e73b07275ab8ccadefdbae5ef0314421d9fbd845f3fb2a4ca07656 libllvm-glnext.so
+147fa90b370fdd12ab66ce8ca71442f63304253bc785d2037fbf3c58cbe57208 libllvm-qcom.so"
+unpatch_gpu_driver() {
+    [ -d "$GPU_DIR" ] || return 0
+    local h p
+    while read -r h p; do
+        [ -n "$p" ] && git -C vendor/xiaomi/sm8450-common checkout -q -- "proprietary/vendor/lib64/$p" 2>/dev/null
+    done <<<"$GPU_LIBS"
+    return 0
+}
+fix_gpu_driver() {
+    kernel66_synced || return 0
+    [ -f "$GPU_DIR/egl/libGLESv2_adreno.so" ] || return 0
+    if [ "${GPU_DRIVER:-1}" = 0 ]; then
+        unpatch_gpu_driver
+        info "Driver GPU: bawaan vendor V@0800.70 (GPU_DRIVER=0)"
+        return 0
+    fi
+    local h p f cur ok=1 baru
+    baru=$(awk '$2 == "egl/libGLESv2_adreno.so" {print $1}' <<<"$GPU_LIBS")
+    cur=$(sha256sum "$GPU_DIR/egl/libGLESv2_adreno.so" | awk '{print $1}')
+    if [ "$cur" = "$baru" ]; then
+        info "Tambalan: driver GPU Adreno V@0800.77 (11-06-2026) menggantikan V@0800.70"
+        return 0
+    fi
+    if [ "$cur" != "$GPU_ASLI" ]; then
+        info "Driver GPU vendor bukan V@0800.70 yang dikenal, penggantian ke V@0800.77 dilewati"
+        return 0
+    fi
+    # unduh + cek semua dulu; file vendor baru ditimpa kalau ke-17 library lengkap dan cocok
+    while read -r h p; do
+        [ -n "$p" ] || continue
+        f="$GPU_CACHE/$p"
+        mkdir -p "${f%/*}"
+        [ "$(sha256sum "$f" 2>/dev/null | awk '{print $1}')" = "$h" ] && continue
+        if ! curl -fsSL --retry 3 -o "$f.part" "$GPU_RAW/$p" \
+            || [ "$(sha256sum "$f.part" | awk '{print $1}')" != "$h" ]; then
+            rm -f "$f.part"; ok=0; break
+        fi
+        mv -f "$f.part" "$f"
+    done <<<"$GPU_LIBS"
+    if [ "$ok" != 1 ]; then
+        err "Driver GPU V@0800.77 gagal diunduh atau sha256 tidak cocok: ROM memakai driver bawaan V@0800.70"
+        return 0
+    fi
+    while read -r h p; do
+        [ -n "$p" ] && cp -f "$GPU_CACHE/$p" "$GPU_DIR/$p"
+    done <<<"$GPU_LIBS"
+    if [ "$(sha256sum "$GPU_DIR/egl/libGLESv2_adreno.so" | awk '{print $1}')" != "$baru" ]; then
+        unpatch_gpu_driver
+        err "Pemasangan driver GPU V@0800.77 gagal: dikembalikan ke bawaan V@0800.70"
+        return 0
+    fi
+    info "Tambalan: driver GPU Adreno V@0800.77 (11-06-2026) menggantikan V@0800.70"
+}
 # Kernel 6.6: GCam AGC 9.2.113 (com.agc.gcam92) menggantikan MIUI Camera (device tree
 # evox-cnb-6.6: INGRES_ADDONS_MIUICAMERA := false, PRODUCT_PACKAGES += GCamAGC bila modul ada).
 # APK (asli, tanda tangan AGC) diambil dari rilis kingD2N/ALL-PROJECT-D2N "AGC", disimpan di
@@ -801,7 +886,8 @@ gcam_get() {
     mv -f "$f.part" "$f"
 }
 fix_gcam() {
-    if ! kernel66_synced; then
+    # Bawaan: MIUI Camera (device tree evox-cnb-6.6). GCam hanya kalau diminta: GCAM=1.
+    if ! kernel66_synced || [ "${GCAM:-0}" != 1 ]; then
         unpatch_gcam
         return 0
     fi
@@ -1005,6 +1091,7 @@ cek_checkout() {
 
 patch_source() {
     fix_displayqos
+    fix_gpu_driver
     fix_gcam
     fix_dv_cfg
     fix_aod_fade
