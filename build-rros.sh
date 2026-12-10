@@ -21,6 +21,12 @@
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
+#   GBOARD_STOCK=1     Gboard GMS biasa (default: Gboard ingres = Gboard Patches + setelan bawaan)
+#   GLIMPSE=0          tanpa galeri Glimpse di build GApps (default: Glimpse + Google Photos)
+#   GAMESPACE=1        tetap pasang Game Space RROS (default: dibuang, mode game = Ingres Parts)
+#   GAME_DASHBOARD=1   tetap pasang Game Dashboard Google (default: dibuang)
+#   INSTALLER_BLUR=0   dialog pemasang aplikasi tanpa blur (default: blur)
+#   GOOGLE_INSTALLER=1 pemasang aplikasi Google (default: PackageInstaller tampilan Lunaris)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
@@ -105,7 +111,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GLIMPSE='${GLIMPSE:-1}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -374,19 +380,42 @@ fix_gms_lfs() {
 # jadi APK itu dibuang dari daftar paket GApps. GOOGLE_INSTALLER=1 = tetap pemasang Google.
 PI_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0001-PackageInstaller-Lunaris-expressive-UI.patch"
 PI_GMS_DIR=vendor/gms
+# Blur di belakang dialog pemasang (dialog Compose, bottom sheet, dan dialog AOSP), sama dengan
+# EvoX. Butuh tampilan Lunaris di atas. Tanpa dukungan blur antar-jendela (mis. hemat baterai)
+# dialog hanya meredup seperti biasa. INSTALLER_BLUR=0 = tanpa blur.
+PI_BLUR_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0003-PackageInstaller-blur-behind-dialogs.patch"
 fix_package_installer() {
     [ -f "$PI_PATCH" ] && [ -d frameworks/base/packages/PackageInstaller ] || return 0
     if git -C frameworks/base apply --check -R "$PI_PATCH" 2>/dev/null; then   # sudah terpasang
-        drop_google_installer
-        return 0
-    fi
-    if git -C frameworks/base apply "$PI_PATCH"; then
+        :
+    elif [ -f "$PI_BLUR_PATCH" ] && git -C frameworks/base apply --check -R "$PI_BLUR_PATCH" 2>/dev/null; then
+        :   # blur terpasang di atasnya: Lunaris pasti sudah ada
+    elif git -C frameworks/base apply "$PI_PATCH"; then
         info "Tambalan: PackageInstaller tampilan Lunaris"
     else
         err "Tambalan PackageInstaller Lunaris tidak cocok lagi (frameworks/base berubah), dilewati"
         return 0
     fi
+    fix_installer_blur
     drop_google_installer
+}
+fix_installer_blur() {
+    [ -f "$PI_BLUR_PATCH" ] || return 0
+    if [ "${INSTALLER_BLUR:-1}" = 0 ]; then
+        unpatch_installer_blur
+        return 0
+    fi
+    git -C frameworks/base apply --check -R "$PI_BLUR_PATCH" 2>/dev/null && return 0   # sudah terpasang
+    if git -C frameworks/base apply "$PI_BLUR_PATCH"; then
+        info "Tambalan: blur di belakang dialog pemasang aplikasi (INSTALLER_BLUR=0 = tanpa)"
+    else
+        err "Tambalan blur pemasang aplikasi tidak cocok lagi, dilewati"
+    fi
+}
+unpatch_installer_blur() {
+    [ -f "$PI_BLUR_PATCH" ] || return 0
+    git -C frameworks/base apply --check -R "$PI_BLUR_PATCH" 2>/dev/null || return 0
+    git -C frameworks/base apply -R "$PI_BLUR_PATCH" || true
 }
 drop_google_installer() {
     [ "${GOOGLE_INSTALLER:-0}" = 1 ] && return 0
@@ -400,15 +429,167 @@ drop_google_installer() {
     return 0
 }
 
+# Gboard ingres (sama dengan EvoX): Gboard Patches (jasonwu1994/Gboard-patches) + "Ingres default
+# settings" (setelan Gboard Patches bawaan dipulihkan sekali saat Gboard pertama dibuka; setelan
+# pengguna tidak pernah ditimpa). Dibuat workflow gboard-ingres.yml di kingD2N/APK, rilis
+# "gboard-ingres". APK-nya menggantikan Gboard GMS (modul LatinIMEGooglePrebuilt yang sama,
+# PRESIGNED): tanda tangan Google tetap, dan sebagai aplikasi sistem tidak perlu CorePatch.
+# Gagal unduh atau sha256 tidak cocok -> Gboard bawaan GMS tetap dipakai. GBOARD_STOCK=1 = bawaan.
+GBOARD_URL="https://github.com/kingD2N/APK/releases/download/gboard-ingres/Gboard-ingres.apk"
+GBOARD_CACHE="$HOME/.cache/ingres-gboard"
+GBOARD_APK=product/packages/apps/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+# Anti update otomatis Play Store: penanda ini membuat device.mk memasang sysconfig
+# <update-ownership> (pemilik update Gboard = "android"), sehingga Play Store butuh
+# konfirmasi pengguna untuk menimpa Gboard ingres. Tambalan 0004 frameworks/base membuat
+# aturan itu juga berlaku setelah dirty flash dan "Copot update" (AOSP: hanya clean flash).
+GBOARD_MARK=vendor/gms/.ingres-gboard-mod
+GBOARD_OWNER_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0004-pm-sysconfig-update-owner-existing-system-apps.patch"
+unpatch_gboard() {
+    git -C vendor/gms checkout -q -- "$GBOARD_APK" 2>/dev/null || true
+    rm -f "$GBOARD_MARK"
+    if [ -f "$GBOARD_OWNER_PATCH" ] \
+            && git -C frameworks/base apply --check -R "$GBOARD_OWNER_PATCH" 2>/dev/null; then
+        git -C frameworks/base apply -R "$GBOARD_OWNER_PATCH" || true
+    fi
+}
+fix_gboard_owner() {
+    touch "$GBOARD_MARK"
+    [ -f "$GBOARD_OWNER_PATCH" ] && [ -d frameworks/base/services ] || return 0
+    git -C frameworks/base apply --check -R "$GBOARD_OWNER_PATCH" 2>/dev/null && return 0   # sudah terpasang
+    if git -C frameworks/base apply "$GBOARD_OWNER_PATCH"; then
+        info "Tambalan: Play Store tidak bisa update Gboard ingres diam-diam"
+    else
+        err "Tambalan update owner Gboard tidak cocok lagi: perlindungan update hanya berlaku saat clean flash"
+    fi
+}
+fix_gboard() {
+    [ -f "vendor/gms/$GBOARD_APK" ] || return 0   # GMS belum di-sync / susunan GMS berubah
+    if [ "${GBOARD_STOCK:-0}" = 1 ] || ! want_gms; then
+        unpatch_gboard
+        return 0
+    fi
+    mkdir -p "$GBOARD_CACHE"
+    local sha got
+    if ! sha=$(curl -fsSL --retry 2 "$GBOARD_URL.sha256" 2>/dev/null | awk '{print $1}') \
+            || ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+        err "Gboard ingres: rilis gboard-ingres tidak bisa dibaca, pakai Gboard bawaan GMS"
+        unpatch_gboard
+        return 0
+    fi
+    got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk" 2>/dev/null | awk '{print $1}')
+    if [ "$got" != "$sha" ]; then
+        info "Unduh Gboard ingres"
+        if ! curl -fL --retry 3 -o "$GBOARD_CACHE/Gboard-ingres.apk.part" "$GBOARD_URL"; then
+            err "Gboard ingres gagal diunduh, pakai Gboard bawaan GMS"
+            rm -f "$GBOARD_CACHE/Gboard-ingres.apk.part"; unpatch_gboard; return 0
+        fi
+        got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk.part" | awk '{print $1}')
+        if [ "$got" != "$sha" ]; then
+            err "Gboard ingres: sha256 tidak cocok, pakai Gboard bawaan GMS"
+            rm -f "$GBOARD_CACHE/Gboard-ingres.apk.part"; unpatch_gboard; return 0
+        fi
+        mv -f "$GBOARD_CACHE/Gboard-ingres.apk.part" "$GBOARD_CACHE/Gboard-ingres.apk"
+    fi
+    if ! cmp -s "$GBOARD_CACHE/Gboard-ingres.apk" "vendor/gms/$GBOARD_APK"; then
+        cp -f "$GBOARD_CACHE/Gboard-ingres.apk" "vendor/gms/$GBOARD_APK"
+        info "Tambalan: Gboard ingres (Gboard Patches + setelan bawaan) menggantikan Gboard GMS (GBOARD_STOCK=1 = bawaan)"
+    fi
+    fix_gboard_owner
+}
+
+# Glimpse (galeri LineageOS, dipasang vendor/rr common_mobile.mk) di samping Google Photos.
+# Modul Photos di vendor/gms menimpanya (LOCAL_OVERRIDES_PACKAGES berisi Glimpse) sehingga
+# Glimpse dibuang dari build GApps. Tambalan: Glimpse dicabut dari daftar override Photos.
+# GLIMPSE=0 = tanpa Glimpse di build GApps (perilaku asli RROS).
+unpatch_glimpse() {
+    git -C vendor/gms checkout -q -- 'product/packages/apps/Photos*' 2>/dev/null || true
+}
+fix_glimpse() {
+    if [ "${GLIMPSE:-1}" = 0 ]; then
+        unpatch_glimpse
+        return 0
+    fi
+    local f changed=0
+    for f in vendor/gms/product/packages/apps/Photos*/Android.mk; do
+        [ -f "$f" ] || continue
+        if grep -Eq '^LOCAL_OVERRIDES_PACKAGES.*[[:space:]]Glimpse([[:space:]]|$)' "$f"; then
+            sed -Ei '/^LOCAL_OVERRIDES_PACKAGES/s/[[:space:]]Glimpse([[:space:]]|$)/\1/' "$f"
+            changed=1
+        fi
+    done
+    for f in vendor/gms/product/packages/apps/Photos*/Android.bp; do
+        [ -f "$f" ] || continue
+        if grep -q '"Glimpse"' "$f"; then
+            sed -i 's/"Glimpse",\?//' "$f"
+            changed=1
+        fi
+    done
+    [ $changed = 1 ] && info "Tambalan: Glimpse (galeri) dipasang di samping Google Photos (GLIMPSE=0 = tanpa)"
+    return 0
+}
+
+# Game Space bawaan RROS (aplikasi GameSpace) dibuang supaya mode game hanya diurus Ingres Parts:
+# keduanya mematikan notifikasi pop-up & kecerahan otomatis untuk game yang sama, dan urutan
+# pengembaliannya bisa meninggalkan nilai 0. Aman tanpa aplikasinya: GameSpaceService di
+# framework RROS hanya bekerja untuk game yang didaftarkan lewat aplikasi itu (daftarnya jadi
+# kosong) dan memanggil layanannya dengan try/catch; menu Game Space di Setelan tersembunyi
+# sendiri (GameSpaceController -> UNSUPPORTED_ON_DEVICE). GAMESPACE=1 = tetap dipasang.
+RR_PKGS_MK=vendor/rr/config/common_mobile_full.mk
+unpatch_gamespace() {
+    git -C vendor/rr checkout -q -- config/common_mobile_full.mk 2>/dev/null || true
+}
+drop_gamespace() {
+    if [ "${GAMESPACE:-0}" = 1 ]; then
+        unpatch_gamespace
+        return 0
+    fi
+    if ! [ -f "$RR_PKGS_MK" ]; then
+        err "Game Space tidak dibuang: $RR_PKGS_MK tidak ada (susunan source RROS berubah)"
+        return 0
+    fi
+    if grep -q '^[[:space:]]*GameSpace[[:space:]]*\\$' "$RR_PKGS_MK"; then
+        sed -i '/^[[:space:]]*GameSpace[[:space:]]*\\$/d' "$RR_PKGS_MK"
+        info "Tambalan: Game Space bawaan dibuang, mode game diurus Ingres Parts (GAMESPACE=1 = tetap)"
+    elif grep -qw 'GameSpace' "$RR_PKGS_MK"; then
+        err "Game Space tidak bisa dibuang otomatis (susunan $RR_PKGS_MK berubah), dilewati"
+    fi
+    return 0
+}
+
+# Game Dashboard Google (ikon stik di kanan atas saat main game, dari GMS). Pengaturnya
+# (GameServiceController di GameManagerService) hanya dibuat bila ada fitur sistem
+# android.software.game_service, yang dipasang modul game_service dari vendor/gms. Modul itu
+# dibuang, mode game diurus Ingres Parts (Game Toolbox). GAME_DASHBOARD=1 = tetap dipasang.
+GMS_PRODUCT_MK=vendor/gms/product/blobs/product_blobs.mk
+drop_game_dashboard() {
+    if [ "${GAME_DASHBOARD:-0}" = 1 ]; then
+        git -C vendor/gms checkout -q -- product/blobs/product_blobs.mk 2>/dev/null || true
+        return 0
+    fi
+    [ -f "$GMS_PRODUCT_MK" ] || return 0   # GMS belum di-sync
+    if grep -q '^[[:space:]]*game_service[[:space:]]*\\$' "$GMS_PRODUCT_MK"; then
+        sed -i '/^[[:space:]]*game_service[[:space:]]*\\$/d' "$GMS_PRODUCT_MK"
+        info "Tambalan: Game Dashboard Google dibuang (ikon stik di game, GAME_DASHBOARD=1 = tetap)"
+    elif grep -qw 'game_service' "$GMS_PRODUCT_MK"; then
+        err "Game Dashboard tidak bisa dibuang otomatis (susunan $GMS_PRODUCT_MK berubah), dilewati"
+    fi
+    return 0
+}
+
 unpatch_source() {
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
+    # frameworks/base: dibuka terbalik dari urutan pasang (0004, 0003, 0001, 0002)
+    unpatch_gboard
+    unpatch_installer_blur
     if [ -f "$PI_PATCH" ] && git -C frameworks/base apply --check -R "$PI_PATCH" 2>/dev/null; then
         git -C frameworks/base apply -R "$PI_PATCH" || true
     fi
     git -C "$PI_GMS_DIR" checkout -q -- . 2>/dev/null || true
     git -C vendor/gms checkout -q -- . 2>/dev/null || true
+    rm -f "$GBOARD_MARK"
+    unpatch_gamespace
     git -C hardware/qcom-caf/sm8450/display checkout -q -- composer/hwc_display.cpp 2>/dev/null || true
     git -C vendor/xiaomi/gamekey checkout -q -- third_party/rust daemon/src 2>/dev/null || true
     if [ -f "$L3_PATCH" ] && git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null; then
@@ -525,6 +706,10 @@ patch_source() {
     fix_launcher3_bubble
     fix_per_app_refresh_rate
     fix_package_installer
+    fix_gboard
+    fix_glimpse
+    drop_gamespace
+    drop_game_dashboard
     # (fix_gms_launcher sengaja tidak dipanggil: Pixel Launcher dibiarkan; lihat verify_launcher_overlay)
 }
 

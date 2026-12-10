@@ -1,0 +1,102 @@
+From: kingD2N <kingD2N@users.noreply.github.com>
+Subject: [PATCH] PackageInstaller: blur the window behind the installer dialogs
+
+Applied on top of 0001 (Lunaris installer UI). The Compose dialog (style 1),
+the Compose bottom sheet (style 2) and the AOSP dialogs (style 0) blur what is
+behind them, in place of the ax_blur backdrop Lunaris gets from AxionOS.
+Needs cross-window blur (ro.surface_flinger.supports_background_blur=1); when
+it is off (e.g. battery saver) the dialogs only dim, as before.
+
+---
+diff --git a/packages/PackageInstaller/res/values-night/themes.xml b/packages/PackageInstaller/res/values-night/themes.xml
+index 5e14f2c2..a688911d 100644
+--- a/packages/PackageInstaller/res/values-night/themes.xml
++++ b/packages/PackageInstaller/res/values-night/themes.xml
+@@ -22,6 +22,7 @@
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowAnimationStyle">@null</item>
++        <item name="android:alertDialogTheme">@style/Theme.PackageInstaller.BlurDialog</item>
+         <item name="textAppearanceInstallerAppLabel">@style/TextAppearance.PackageInstaller.AppLabel</item>
+         <item name="textAppearanceInstallerCustomMessage">@style/TextAppearance.PackageInstaller.CustomMessage</item>
+         <item name="textAppearanceInstallerKeepDataHeading">@style/TextAppearance.PackageInstaller.KeepData.Heading</item>
+@@ -29,4 +30,10 @@
+         <item name="textAppearanceInstallerTitle">@style/TextAppearance.PackageInstaller.Title</item>
+     </style>
+ 
++    <style name="Theme.PackageInstaller.BlurDialog"
++        parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBlurBehindEnabled">true</item>
++        <item name="android:windowBlurBehindRadius">@dimen/installer_dialog_blur_radius</item>
++    </style>
++
+ </resources>
+diff --git a/packages/PackageInstaller/res/values/dimens.xml b/packages/PackageInstaller/res/values/dimens.xml
+index cfe98cf2..f72be998 100644
+--- a/packages/PackageInstaller/res/values/dimens.xml
++++ b/packages/PackageInstaller/res/values/dimens.xml
+@@ -53,6 +53,8 @@
+     <dimen name="dialog_inter_element_vertical_margin">12dp</dimen>
+     <dimen name="alert_dialog_radius">28dp</dimen>
+     <dimen name="alert_dialog_dim_amount">0.6</dimen>
++    <!-- Blur of the window behind the installer dialogs (needs cross-window blur support). -->
++    <dimen name="installer_dialog_blur_radius">28dp</dimen>
+     <dimen name="indeterminate_progress_bar_padding">26dp</dimen>
+     <dimen name="progress_bar_margin_top">32dp</dimen>
+     <!-- 364dp for the portrait mode -->
+diff --git a/packages/PackageInstaller/res/values/themes.xml b/packages/PackageInstaller/res/values/themes.xml
+index 59617213..517d5402 100644
+--- a/packages/PackageInstaller/res/values/themes.xml
++++ b/packages/PackageInstaller/res/values/themes.xml
+@@ -33,6 +33,8 @@
+         <item name="android:windowMinWidthMinor">0dp</item>
+         <item name="android:backgroundDimAmount">0.24</item>
+         <item name="android:windowAnimationStyle">@style/Animation.PackageInstaller.Expressive.Dialog</item>
++        <item name="android:windowBlurBehindEnabled">true</item>
++        <item name="android:windowBlurBehindRadius">@dimen/installer_dialog_blur_radius</item>
+     </style>
+ 
+     <style name="Animation.PackageInstaller.Expressive.Dialog" parent="@android:style/Animation.Dialog">
+@@ -45,6 +47,7 @@
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowAnimationStyle">@null</item>
++        <item name="android:alertDialogTheme">@style/Theme.PackageInstaller.BlurDialog</item>
+         <item name="textAppearanceInstallerAppLabel">@style/TextAppearance.PackageInstaller.AppLabel</item>
+         <item name="textAppearanceInstallerCustomMessage">@style/TextAppearance.PackageInstaller.CustomMessage</item>
+         <item name="textAppearanceInstallerKeepDataHeading">@style/TextAppearance.PackageInstaller.KeepData.Heading</item>
+@@ -71,6 +74,15 @@
+         <item name="buttonBarNegativeButtonStyle">@style/Widget.PackageInstaller.Material.Button.Outlined</item>
+         <item name="materialAlertDialogTitleTextStyle">@style/Widget.PackageInstaller.Material.WindowTitle</item>
+         <item name="shapeAppearanceOverlay">@style/ShapeAppearance</item>
++        <item name="android:windowBlurBehindEnabled">true</item>
++        <item name="android:windowBlurBehindRadius">@dimen/installer_dialog_blur_radius</item>
++    </style>
++
++    <!-- Classic dialogs (style AOSP without Material): the system alert dialog, blurred behind. -->
++    <style name="Theme.PackageInstaller.BlurDialog"
++        parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++        <item name="android:windowBlurBehindEnabled">true</item>
++        <item name="android:windowBlurBehindRadius">@dimen/installer_dialog_blur_radius</item>
+     </style>
+ 
+     <style name="Theme.UninstallerActivity"
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/compose/InstallerBottomSheet.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/compose/InstallerBottomSheet.kt
+index c69f0b4c..c330c6d6 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/compose/InstallerBottomSheet.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/compose/InstallerBottomSheet.kt
+@@ -108,6 +108,14 @@ private fun SecureInstallerSheetWindow() {
+             window.addSystemFlags(
+                 WindowManager.LayoutParams.SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS
+             )
++            // Blur what is behind the sheet, like the dialog style (theme blur attributes).
++            // Ignored by the system when cross-window blur is off (e.g. battery saver).
++            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
++            window.attributes = window.attributes.apply {
++                blurBehindRadius = view.resources.getDimensionPixelSize(
++                    com.android.packageinstaller.R.dimen.installer_dialog_blur_radius
++                )
++            }
+             val callback = object : Window.Callback by originalCallback {
+                 override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                     val obscured = MotionEvent.FLAG_WINDOW_IS_OBSCURED or

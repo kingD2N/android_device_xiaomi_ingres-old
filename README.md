@@ -91,3 +91,17 @@ Setiap build otomatis membawa: **GameKeys**, **LED** (app Leds + lampu status no
 **Dolby Lunaris**, **JamesDSP**, dan **MIUI Camera**. Sumbernya ada di local manifest
 (`vendor/ingres/addons` = [kingD2N/LED_ingres_for_Notifikasi_system](https://github.com/kingD2N/LED_ingres_for_Notifikasi_system/tree/addons) branch `addons`).
 Matikan satu paket di `device.mk` sebelum baris addons, misal `INGRES_ADDONS_MIUICAMERA := false`.
+
+## Tambalan build (sama dengan EvoX)
+
+`build-rros.sh` memasang ini otomatis; matikan satu dengan variabel di depan perintah:
+
+| Tambalan | Bawaan | Matikan |
+|---|---|---|
+| Gboard ingres (Gboard Patches + setelan bawaan), Play Store tidak bisa update diam-diam | nyala (build GApps) | `GBOARD_STOCK=1` |
+| Glimpse (galeri) di samping Google Photos | nyala | `GLIMPSE=0` |
+| Blur di belakang dialog pemasang aplikasi (PackageInstaller Lunaris) | nyala | `INSTALLER_BLUR=0` |
+| Game Space RROS dibuang, mode game diurus Ingres Parts | dibuang | `GAMESPACE=1` |
+| Game Dashboard Google (ikon stik di game) dibuang | dibuang | `GAME_DASHBOARD=1` |
+
+Tombol "Hapus semua" di Recents sudah bawaan Launcher3 RROS (Setelan Launcher > Recents).
