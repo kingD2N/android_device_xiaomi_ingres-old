@@ -37,10 +37,8 @@ TARGET_VENDOR_PROP += $(DEVICE_PATH)/properties/vendor.prop
 # Screen density
 TARGET_SCREEN_DENSITY := 395
 
-# Paket tambahan (GameKeys, LED, Dolby Lunaris, JamesDSP)
+# Paket tambahan (GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera)
 INGRES_ADDONS_ROM := los
-# Kernel 6.6: tanpa MIUI Camera (diganti GCam AGC, lihat device.mk), samakan dengan device.mk
-INGRES_ADDONS_MIUICAMERA := false
 # Ingres Parts
 INGRES_ADDONS_PARTS := true
 # Dolby AIDL (hardware/dolby cnb-aidl), samakan dengan device.mk
