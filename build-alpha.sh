@@ -828,10 +828,18 @@ build_rom() {
 
 # ------------------------------------------------------------- GoFile
 gofile_put() {   # $1=file $2=folderId(opsional) $3=token(opsional) -> JSON
-    local args=(-sS --retry 3 --retry-delay 10 -F "file=@$1")
+    # upload.gofile.io sering menjawab "Error selecting upload server"; kalau begitu
+    # langsung ke server regional GoFile (Singapura, Hong Kong, Paris, Phoenix).
+    local args=(-sS --retry 3 --retry-delay 10 --connect-timeout 30 -F "file=@$1") h resp=""
     [ -n "$2" ] && args+=(-F "folderId=$2")
     [ -n "$3" ] && args+=(-H "Authorization: Bearer $3")
-    curl "${args[@]}" https://upload.gofile.io/uploadfile
+    for h in upload upload-ap-sgp upload-ap-hkg upload-eu-par upload-na-phx; do
+        resp=$(curl "${args[@]}" "https://$h.gofile.io/uploadfile" 2>&1)
+        case "$resp" in *'"status":"ok"'*) break ;; esac
+        echo "   GoFile $h gagal: $(printf '%s' "$resp" | tr '\n' ' ' | head -c 160) - coba server lain" >&2
+        sleep 5
+    done
+    printf '%s\n' "$resp"
 }
 
 is_ok() {         # JSON di stdin berstatus ok?
