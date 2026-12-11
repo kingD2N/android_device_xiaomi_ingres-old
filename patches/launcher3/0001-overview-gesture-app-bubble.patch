@@ -66,12 +66,12 @@ index f1dc833..227bb4e 100644
 +    // Jeda setelah transisi recents selesai sebelum gelembung diluncurkan.
 +    private static final long BUBBLE_LAUNCH_DELAY_MS = 200;
 +
-+    /** Getar hanya selama jari masih menahan gestur dan handler masih aktif. */
++    /** Getar hanya untuk aksi jendela mengambang (gelembung tanpa getar), selama gestur ditahan. */
 +    private boolean canPlayFreeformTicks() {
 +        return mIsFreeformVibrating
 +                && mGestureState.getEndTarget() == null
 +                && !mStateCallback.hasStates(STATE_HANDLER_INVALIDATED)
-+                && mFreeformTickCount < FREEFORM_MAX_TICKS;
++                && mFreeformTickCount < FREEFORM_MAX_TICKS && !isBubbleOverviewGestureAction();
 +    }
  
      private final Runnable mFreeformVibrateRunnable = new Runnable() {
