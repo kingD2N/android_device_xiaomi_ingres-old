@@ -1,0 +1,70 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<!--
+    Konfigurasi layar POCO F4 GT (ingres), salinan MIUI (vendor/etc/displayconfig) yang
+    dihaluskan. Dipasang di /product: DisplayDeviceConfig membaca /product lebih dulu
+    daripada /vendor, jadi berkas vendor bawaan tidak perlu diubah.
+
+    Perubahan dari versi MIUI:
+    - laju transisi kecerahan otomatis ditulis sendiri (sebelumnya jatuh ke config.xml:
+      naik = turun = 0,114/detik lambat dan 0,468/detik cepat), turun dibuat lebih pelan
+      supaya meredup halus saat pindah dari terik ke tempat teduh, tidak langsung gelap
+    - lama transisi dibatasi: naik maks 3 detik, turun maks 6 detik
+    - cakrawala sensor cahaya dikembalikan ke nilai AOSP (10 dan 2 detik, MIUI 3 dan 1 detik)
+      supaya kecerahan tidak loncat-loncat mengikuti cahaya yang berkedip/berubah sesaat
+-->
+<displayConfiguration>
+    <!-- Global Brightness-Nit mapping -->
+    <screenBrightnessMap>
+        <point>
+            <value>0.001709819</value>
+            <nits>2.0</nits>
+        </point>
+        <point>
+            <value>0.49975574</value>
+            <nits>500.0</nits>
+        </point>
+        <point>
+            <value>1.0</value>
+            <nits>800.0</nits>
+        </point>
+    </screenBrightnessMap>
+    <!-- root node for HBM-->
+    <highBrightnessMode enabled="true">
+        <!-- Transition point brightness from normal to HBM mode -->
+        <transitionPoint>0.49975574</transitionPoint>
+        <!-- Minimum lux to enter HBM -->
+        <minimumLux>6001</minimumLux>
+        <!-- Time limitation for HBM-->
+        <timing>
+            <timeWindowSecs>0</timeWindowSecs>
+            <timeMaxSecs>0</timeMaxSecs>
+            <timeMinSecs>0</timeMinSecs>
+        </timing>
+        <!-- Thermal limitation for HBM -->
+        <thermalStatusLimit>critical</thermalStatusLimit>
+        <!-- Low power mode limitation for HBM -->
+        <allowInLowPowerMode>true</allowInLowPowerMode>
+        <minimumHdrPercentOfScreen>0</minimumHdrPercentOfScreen>
+        <sdrHdrRatioMap>
+            <point>
+                <sdrNits>2.0</sdrNits>
+                <hdrRatio>2.25</hdrRatio>
+            </point>
+            <point>
+                <sdrNits>800.0</sdrNits>
+                <hdrRatio>2.25</hdrRatio>
+            </point>
+        </sdrHdrRatioMap>
+    </highBrightnessMode>
+    <!-- Laju transisi (satuan kecerahan per detik, skala persepsi 0-1). Keempatnya wajib ada,
+         kalau satu hilang semuanya kembali ke config.xml. "Lambat" dipakai kecerahan otomatis. -->
+    <screenBrightnessRampFastDecrease>0.20</screenBrightnessRampFastDecrease>
+    <screenBrightnessRampFastIncrease>0.40</screenBrightnessRampFastIncrease>
+    <screenBrightnessRampSlowDecrease>0.05</screenBrightnessRampSlowDecrease>
+    <screenBrightnessRampSlowIncrease>0.10</screenBrightnessRampSlowIncrease>
+    <!-- Batas lama transisi (ms): perubahan besar tetap selesai dalam waktu ini -->
+    <screenBrightnessRampIncreaseMaxMillis>3000</screenBrightnessRampIncreaseMaxMillis>
+    <screenBrightnessRampDecreaseMaxMillis>6000</screenBrightnessRampDecreaseMaxMillis>
+    <ambientLightHorizonLong>10000</ambientLightHorizonLong>
+    <ambientLightHorizonShort>2000</ambientLightHorizonShort>
+</displayConfiguration>
