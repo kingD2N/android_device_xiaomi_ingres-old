@@ -289,6 +289,13 @@ apply_tree_patch() {
     fi
     info "Tambalan: $name"
 }
+# Getar ujung daftar (fitur RR "rr_scroll_haptics" di EdgeEffect): satu getar per kali menyentuh
+# ujung. Tanpa ini, tarik-ulur di ujung atau tarik lalu fling ke ujung yang sama bisa getar 2-3x.
+FW_SCROLLHAPTIC_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0005-EdgeEffect-scroll-haptic-once.patch"
+fix_scroll_haptic() {
+    apply_tree_patch frameworks/base "$FW_SCROLLHAPTIC_PATCH" \
+        core/java/android/widget/EdgeEffect.java "getar ujung daftar cukup sekali (EdgeEffect)"
+}
 fix_per_app_refresh_rate() {
     apply_tree_patch frameworks/base "$FW_PERAPP_PATCH" \
         services/core/java/com/android/server/wm/RefreshRatePolicy.java \
@@ -705,6 +712,7 @@ patch_source() {
     fix_gms_lfs
     fix_launcher3_bubble
     fix_per_app_refresh_rate
+    fix_scroll_haptic
     fix_package_installer
     fix_gboard
     fix_glimpse

@@ -1,0 +1,67 @@
+diff --git a/core/java/android/widget/EdgeEffect.java b/core/java/android/widget/EdgeEffect.java
+index 8f66a8c6..3e0fb2af 100644
+--- a/core/java/android/widget/EdgeEffect.java
++++ b/core/java/android/widget/EdgeEffect.java
+@@ -217,6 +217,12 @@ public class EdgeEffect {
+     private static final String SCROLL_HAPTICS = "rr_scroll_haptics";
+     private static final long SCROLL_HAPTIC_GAP_MS = 150;
+     private static long sLastScrollHaptic;
++    // ingres: satu getar per kali menyentuh ujung. Setiap tarikan, lepas (dari tarikan) dan
++    // benturan fling memperbarui waktu aktivitas ujung ini; getar hanya kalau ujungnya sudah
++    // diam lebih dari EDGE_SESSION_GAP_MS. Jadi tarik-ulur di ujung, atau tarik lalu lepas
++    // dengan fling ke ujung yang sama, tetap satu getar.
++    private static final long EDGE_SESSION_GAP_MS = 400;
++    private long mLastEdgeActivity = -EDGE_SESSION_GAP_MS;
+     private final Context mContext;
+ 
+     private final Rect mBounds = new Rect();
+@@ -267,6 +273,14 @@ public class EdgeEffect {
+         mPaint.setBlendMode(DEFAULT_BLEND_MODE);
+     }
+ 
++    /** Tandai aktivitas di ujung ini; true kalau ini sentuhan ujung yang baru. */
++    private boolean markEdgeActivity() {
++        final long now = SystemClock.uptimeMillis();
++        final boolean fresh = now - mLastEdgeActivity > EDGE_SESSION_GAP_MS;
++        mLastEdgeActivity = now;
++        return fresh;
++    }
++
+     private void performScrollHaptic() {
+         final long now = SystemClock.uptimeMillis();
+         // Two edges hit at once, or a fling right after a pull: one tap.
+@@ -379,6 +393,7 @@ public class EdgeEffect {
+             finish();
+             return;
+         }
++        final boolean freshEdge = markEdgeActivity();
+         final long now = AnimationUtils.currentAnimationTimeMillis();
+         mTargetDisplacement = displacement;
+         if (mState == STATE_PULL_DECAY && now - mStartTime < mDuration
+@@ -386,7 +401,7 @@ public class EdgeEffect {
+             return;
+         }
+         if (mState != STATE_PULL) {
+-            if (deltaDistance > 0 && mDistance == 0) {
++            if (deltaDistance > 0 && mDistance == 0 && freshEdge) {
+                 performScrollHaptic();
+             }
+             if (edgeEffectBehavior == TYPE_STRETCH) {
+@@ -506,6 +521,7 @@ public class EdgeEffect {
+         if (mState != STATE_PULL && mState != STATE_PULL_DECAY) {
+             return;
+         }
++        markEdgeActivity();
+ 
+         mState = STATE_RECEDE;
+         mGlowAlphaStart = mGlowAlpha;
+@@ -531,7 +547,8 @@ public class EdgeEffect {
+      */
+     public void onAbsorb(int velocity) {
+         int edgeEffectBehavior = getCurrentEdgeEffectBehavior();
+-        if (edgeEffectBehavior != TYPE_NONE) {
++        final boolean freshEdge = markEdgeActivity();
++        if (edgeEffectBehavior != TYPE_NONE && freshEdge) {
+             performScrollHaptic();
+         }
+         if (edgeEffectBehavior == TYPE_STRETCH) {
