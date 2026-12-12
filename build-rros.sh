@@ -295,7 +295,13 @@ FW_SCROLLHAPTIC_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0005-Ed
 # Getar slider volume (panel volume SystemUI): jeda antar getar lebih panjang dan lebih
 # lembut, supaya geser naik/turun tidak bergetar beruntun.
 FW_VOLHAPTIC_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0006-SystemUI-volume-slider-haptics-smoother.patch"
+# Tombol volume: satu getar ringan tiap kali ditekan (PhoneWindowManager); getar slider
+# volume dimatikan bawaan (rr_volume_tick = 0) di dialog dan panel volume SystemUI.
+FW_VOLKEY_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0007-volume-key-haptic-once.patch"
 fix_scroll_haptic() {
+    apply_tree_patch frameworks/base "$FW_VOLKEY_PATCH" \
+        services/core/java/com/android/server/policy/PhoneWindowManager.java \
+        "getar sekali saat tombol volume ditekan, slider volume tanpa getar"
     apply_tree_patch frameworks/base "$FW_SCROLLHAPTIC_PATCH" \
         core/java/android/widget/EdgeEffect.java "getar ujung daftar cukup sekali (EdgeEffect)"
     apply_tree_patch frameworks/base "$FW_VOLHAPTIC_PATCH" \

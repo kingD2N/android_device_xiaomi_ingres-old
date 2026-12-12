@@ -1,0 +1,66 @@
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/volume/panel/component/volume/ui/composable/VolumeSlider.kt b/packages/SystemUI/compose/features/src/com/android/systemui/volume/panel/component/volume/ui/composable/VolumeSlider.kt
+index 902b27c6..020ea3b9 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/volume/panel/component/volume/ui/composable/VolumeSlider.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/volume/panel/component/volume/ui/composable/VolumeSlider.kt
+@@ -78,6 +78,17 @@ fun VolumeSlider(
+     dimensions: VolumeSliderDimensions = VolumeSliderDimensions.Defaults,
+     materialSliderColors: SliderColors = SystemUISliderColors.Defaults,
+ ) {
++    // ingres: slider panel volume ikut setelan getar slider volume (rr_volume_tick, bawaan 0).
++    val volumeContext = androidx.compose.ui.platform.LocalContext.current
++    val volumeTicks =
++        androidx.compose.runtime.remember {
++            android.provider.Settings.System.getIntForUser(
++                volumeContext.contentResolver,
++                "rr_volume_tick",
++                0,
++                android.os.UserHandle.USER_CURRENT,
++            ) == 1
++        }
+     Column(
+         modifier =
+             modifier
+@@ -176,7 +187,7 @@ fun VolumeSlider(
+                         )
+                     },
+                     haptics =
+-                        hapticsViewModelFactory?.let {
++                        hapticsViewModelFactory?.takeIf { volumeTicks }?.let {
+                             Haptics.Enabled(
+                                 hapticsViewModelFactory = it,
+                                 hapticConfigs =
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
+index 2894514b..2da2fd75 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/sliders/ui/VolumeDialogSliderViewBinder.kt
+@@ -99,7 +99,9 @@ constructor(
+         val resolver = view.context.contentResolver
+         val rrStyle = Settings.System.getIntForUser(resolver, "rr_volume_style", 0,
+             UserHandle.USER_CURRENT)
+-        val ticks = Settings.System.getIntForUser(resolver, "rr_volume_tick", 1,
++        // ingres: getar slider volume mati bawaan (getar cukup sekali saat tombol volume
++        // ditekan, lihat PhoneWindowManager). Bisa dinyalakan lagi lewat setelan rr_volume_tick.
++        val ticks = Settings.System.getIntForUser(resolver, "rr_volume_tick", 0,
+             UserHandle.USER_CURRENT) == 1
+         val percent = Settings.System.getIntForUser(resolver, "rr_volume_percent", 1,
+             UserHandle.USER_CURRENT) == 1
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 92c7e201..e038f6ab 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -5352,6 +5352,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 if (down) {
+                     sendSystemKeyToStatusBarAsync(event);
+ 
++                    // ingres: satu getar ringan tiap kali tombol volume ditekan (layar menyala).
++                    // Saat ditahan (tombol berulang) tidak getar lagi; getar slider volume
++                    // dimatikan di SystemUI (rr_volume_tick bawaan 0).
++                    if (interactive && event.getRepeatCount() == 0
++                            && keyCode != KeyEvent.KEYCODE_VOLUME_MUTE) {
++                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP,
++                                "Volume - Press");
++                    }
++
+                     NotificationManager nm = getNotificationService();
+                     if (nm != null && !mHandleVolumeKeysInWM) {
+                         nm.silenceNotificationSound();
