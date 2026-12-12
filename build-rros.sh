@@ -274,6 +274,9 @@ SET_PERAPP_PATCH="$SRC/device/xiaomi/ingres/patches/settings/0001-per-app-refres
 # Settings > Aplikasi > Gaya pemasang paket (0 = AOSP, 1 = dialog, 2 = lembar bawah), dipakai
 # bersama tambalan PackageInstaller Lunaris (fix_package_installer).
 SET_PISTYLE_PATCH="$SRC/device/xiaomi/ingres/patches/settings/0002-package-installer-style.patch"
+# Setelan > Suara & getaran > Audio > Multi audio: musik tetap berputar saat game/aplikasi lain
+# memutar suara (multi audio focus AudioService, Settings.System multi_audio_focus_enabled).
+SET_MULTIAUDIO_PATCH="$SRC/device/xiaomi/ingres/patches/settings/0003-multi-audio.patch"
 # Pasang satu tambalan dengan aman: lewati kalau sudah terpasang, bersihkan versi lama kalau
 # perlu. $1=folder repo, $2=berkas tambalan, $3=berkas penanda, $4=nama untuk pesan.
 apply_tree_patch() {
@@ -316,6 +319,8 @@ fix_per_app_refresh_rate() {
         res/xml/display_settings.xml "refresh rate per aplikasi (Settings)"
     apply_tree_patch packages/apps/Settings "$SET_PISTYLE_PATCH" \
         res/xml/apps.xml "gaya pemasang paket (Settings)"
+    apply_tree_patch packages/apps/Settings "$SET_MULTIAUDIO_PATCH" \
+        res/xml/sound_settings.xml "multi audio: musik tetap jalan saat buka game (Settings)"
 }
 
 # ------------------------------------------------------------- GApps
@@ -623,6 +628,14 @@ unpatch_source() {
     if [ -f "$SET_PISTYLE_PATCH" ] && git -C packages/apps/Settings apply --check -R "$SET_PISTYLE_PATCH" 2>/dev/null; then
         git -C packages/apps/Settings apply -R "$SET_PISTYLE_PATCH" || true
     fi
+    # Tambalan getar & multi audio dibuka dulu supaya repo sync tidak bentrok dengan perubahan lokal
+    local p
+    for p in "$SET_MULTIAUDIO_PATCH:packages/apps/Settings" "$FW_VOLKEY_PATCH:frameworks/base" \
+             "$FW_VOLHAPTIC_PATCH:frameworks/base" "$FW_SCROLLHAPTIC_PATCH:frameworks/base"; do
+        if [ -f "${p%%:*}" ] && git -C "${p##*:}" apply --check -R "${p%%:*}" 2>/dev/null; then
+            git -C "${p##*:}" apply -R "${p%%:*}" || true
+        fi
+    done
 }
 # AOD memudar halus sebelum layar mati (gaya HyperOS), mis. saat batas waktu/jadwal AOD habis.
 # Sama dengan tambalan AxionOS yang sudah diuji; dilewati otomatis bila source ROM berbeda.

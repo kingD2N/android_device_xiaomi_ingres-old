@@ -1,0 +1,109 @@
+diff --git a/res/values-in/ingres_strings.xml b/res/values-in/ingres_strings.xml
+new file mode 100644
+index 0000000..537b4f8
+--- /dev/null
++++ b/res/values-in/ingres_strings.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     SPDX-FileCopyrightText: 2026 kingD2N
++     SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <!-- Multi audio (Suara > Audio) -->
++    <string name="ingres_multi_audio_title">Multi audio</string>
++    <string name="ingres_multi_audio_summary">Musik tetap berputar saat game atau aplikasi lain memutar suara</string>
++</resources>
+diff --git a/res/values/ingres_strings.xml b/res/values/ingres_strings.xml
+new file mode 100644
+index 0000000..a9fa863
+--- /dev/null
++++ b/res/values/ingres_strings.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     SPDX-FileCopyrightText: 2026 kingD2N
++     SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <!-- Multi audio (Sound > Audio) -->
++    <string name="ingres_multi_audio_title">Multi audio</string>
++    <string name="ingres_multi_audio_summary">Keep music playing when a game or another app plays sound</string>
++</resources>
+diff --git a/res/xml/sound_settings.xml b/res/xml/sound_settings.xml
+index 46601e6..8dcaaf4 100644
+--- a/res/xml/sound_settings.xml
++++ b/res/xml/sound_settings.xml
+@@ -181,6 +181,15 @@
+             android:defaultValue="false"
+             android:order="-112"/>
+ 
++        <!-- ingres: multi audio. Musik tetap berputar saat game/aplikasi lain memutar suara
++             (multi audio focus AudioService, tersimpan di MULTI_AUDIO_FOCUS_ENABLED). -->
++        <SwitchPreferenceCompat
++            android:key="multi_audio_focus"
++            android:title="@string/ingres_multi_audio_title"
++            android:summary="@string/ingres_multi_audio_summary"
++            android:order="-111"
++            settings:controller="com.android.settings.notification.MultiAudioFocusPreferenceController"/>
++
+         <!-- Spatial audio -->
+         <Preference
+             android:key="spatial_audio_summary"
+diff --git a/src/com/android/settings/notification/MultiAudioFocusPreferenceController.java b/src/com/android/settings/notification/MultiAudioFocusPreferenceController.java
+new file mode 100644
+index 0000000..22969a9
+--- /dev/null
++++ b/src/com/android/settings/notification/MultiAudioFocusPreferenceController.java
+@@ -0,0 +1,51 @@
++/*
++ * SPDX-FileCopyrightText: 2026 kingD2N
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.notification;
++
++import android.content.Context;
++import android.media.AudioManager;
++
++import com.android.settings.R;
++import com.android.settings.core.TogglePreferenceController;
++
++/**
++ * Multi audio (Setelan > Suara & getaran > Audio): beberapa aplikasi boleh memutar suara
++ * bersamaan, jadi musik tidak berhenti saat game atau aplikasi lain meminta fokus audio.
++ * Memakai multi audio focus bawaan AudioService; nilainya tersimpan di
++ * Settings.System.MULTI_AUDIO_FOCUS_ENABLED dan tetap berlaku setelah HP dinyalakan ulang.
++ * Panggilan telepon tetap menghentikan semua suara seperti biasa.
++ */
++public class MultiAudioFocusPreferenceController extends TogglePreferenceController {
++
++    private final AudioManager mAudioManager;
++
++    public MultiAudioFocusPreferenceController(Context context, String preferenceKey) {
++        super(context, preferenceKey);
++        mAudioManager = context.getSystemService(AudioManager.class);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return mAudioManager != null ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public boolean isChecked() {
++        return mAudioManager != null && mAudioManager.isMultiAudioFocusEnabled();
++    }
++
++    @Override
++    public boolean setChecked(boolean isChecked) {
++        if (mAudioManager == null) return false;
++        mAudioManager.setMultiAudioFocusEnabled(isChecked);
++        return true;
++    }
++
++    @Override
++    public int getSliceHighlightMenuRes() {
++        return R.string.menu_key_sound;
++    }
++}
