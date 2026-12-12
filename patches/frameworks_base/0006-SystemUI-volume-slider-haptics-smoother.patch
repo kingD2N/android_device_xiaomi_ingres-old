@@ -1,0 +1,42 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt b/packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt
+index a1207f42..cbbbdef8 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt
+@@ -38,10 +38,13 @@ object VolumeHapticsConfigsProvider {
+             // Create a set of continuous configs
+             hapticFeedbackConfig =
+                 SliderHapticFeedbackConfig(
+-                    additionalVelocityMaxBump = 0.1f,
+-                    deltaProgressForDragThreshold = 0.02f,
++                    // ingres: getar geser lebih halus (lebih lembut dan tidak beruntun).
++                    additionalVelocityMaxBump = 0.05f,
++                    deltaMillisForDragInterval = 40f,
++                    deltaProgressForDragThreshold = 0.04f,
+                     numberOfLowTicks = 4,
+                     maxVelocityToScale = 0.5f, /* slider progress(from 0 to 1) per sec */
++                    upperBookendScale = 0.6f,
+                     filter = filter,
+                 )
+             trackerConfig =
+@@ -53,11 +56,17 @@ object VolumeHapticsConfigsProvider {
+             // Create a set of discrete configs
+             hapticFeedbackConfig =
+                 SliderHapticFeedbackConfig(
+-                    lowerBookendScale = 0.2f,
+-                    progressBasedDragMinScale = 0.2f,
+-                    progressBasedDragMaxScale = 0.5f,
++                    // ingres: getar per langkah volume lebih halus. Jeda minimal antar getar
++                    // ditambah 60 ms (kalau HAL getar tidak memberi durasi LOW_TICK, jeda
++                    // bawaan bisa 0 ms dan tiap langkah bergetar beruntun saat digeser), dan
++                    // kekuatannya diturunkan.
++                    lowerBookendScale = 0.15f,
++                    upperBookendScale = 0.6f,
++                    progressBasedDragMinScale = 0.1f,
++                    progressBasedDragMaxScale = 0.3f,
++                    deltaMillisForDragInterval = 60f,
+                     deltaProgressForDragThreshold = 0f,
+-                    additionalVelocityMaxBump = 0.2f,
++                    additionalVelocityMaxBump = 0.1f,
+                     maxVelocityToScale = 0.1f, /* slider progress(from 0 to 1) per sec */
+                     sliderStepSize = stepSize,
+                     filter = filter,

@@ -292,9 +292,15 @@ apply_tree_patch() {
 # Getar ujung daftar (fitur RR "rr_scroll_haptics" di EdgeEffect): satu getar per kali menyentuh
 # ujung. Tanpa ini, tarik-ulur di ujung atau tarik lalu fling ke ujung yang sama bisa getar 2-3x.
 FW_SCROLLHAPTIC_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0005-EdgeEffect-scroll-haptic-once.patch"
+# Getar slider volume (panel volume SystemUI): jeda antar getar lebih panjang dan lebih
+# lembut, supaya geser naik/turun tidak bergetar beruntun.
+FW_VOLHAPTIC_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0006-SystemUI-volume-slider-haptics-smoother.patch"
 fix_scroll_haptic() {
     apply_tree_patch frameworks/base "$FW_SCROLLHAPTIC_PATCH" \
         core/java/android/widget/EdgeEffect.java "getar ujung daftar cukup sekali (EdgeEffect)"
+    apply_tree_patch frameworks/base "$FW_VOLHAPTIC_PATCH" \
+        packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt \
+        "getar slider volume lebih halus (SystemUI)"
 }
 fix_per_app_refresh_rate() {
     apply_tree_patch frameworks/base "$FW_PERAPP_PATCH" \
