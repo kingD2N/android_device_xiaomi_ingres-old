@@ -35,8 +35,7 @@
   <!-- Target build kleaf (cupid-development, sudah ada target audio ingres) -->
   <project name="cupid-development/android_kernel_xiaomi_sm8450-build-6.6" path="kernel/platform/kernel-6.6/vendor/xiaomi/sm8450-build" remote="gh" revision="lineage-24.0-6.6" />
 
-  <!-- Paket tambahan: GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera
-       (GCam AGC opsional: build-evox.sh GCAM=1) -->
+  <!-- Paket tambahan: GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera -->
   <remote name="gh" fetch="https://github.com" />
   <project path="vendor/ingres/addons" name="kingD2N/LED_ingres_for_Notifikasi_system" remote="gh" revision="addons" />
   <!-- Ingres Parts + CPU/GPU per Aplikasi (satu sumber, dipakai paket addons) -->

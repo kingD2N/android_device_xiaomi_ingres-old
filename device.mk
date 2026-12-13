@@ -73,13 +73,6 @@ INGRES_ADDONS_ROM := los
 # hardware/dolby/dolby.mk (cnb-aidl).
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
-# Kamera bawaan: MIUI Camera. GCam AGC 9.2.113 (com.agc.gcam92) opsional: hanya kalau
-# build-evox.sh dijalankan dengan GCAM=1, modulnya dibuat (fix_gcam) di vendor/ingres/gcam
-# dari rilis kingD2N/ALL-PROJECT-D2N "AGC" (sha256 dicek).
-ifneq ($(wildcard vendor/ingres/gcam/Android.mk),)
-PRODUCT_PACKAGES += GCamAGC
-endif
-
 # SELinux Treble Labeling (Android 17): label app GameKeys/MIUI Camera/Dolby dari
 # paket tambahan ada di sepolicy vendor; laporkan sebagai peringatan saja
 PRODUCT_ENFORCE_SELINUX_TREBLE_LABELING := false
