@@ -50,6 +50,7 @@
 #                      evox-cnb-6.6, common lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6
 #                      (+~15 GB). Zip diberi akhiran -Kernel66-test. Sync berikutnya tanpa
 #                      KERNEL66=1 kembali ke kernel 5.10 dan sisa 6.6 dihapus.
+#   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -181,7 +182,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -667,6 +668,7 @@ drop_game_dashboard() {
 }
 
 unpatch_source() {
+    unpatch_dax
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
@@ -893,6 +895,45 @@ clean_kernel66() {
     return 0
 }
 
+# Dolby Atmos: tuning speaker POCO F4 GT (sama dengan RROS; diuji di HP 13-14/12/2026 tanpa error
+# dms). dax-default.xml bawaan Dolby ROM ini (hardware/dolby Sony, Ghosuto, cnb-aidl, atau blob
+# vendor ingres; semuanya DAX3 3.7.0.8, format 3.3) diganti configs/dolby/dax-default.xml: tuning
+# speaker Xiaomi untuk DAX3 (virtual-bass-harmgains 4 nilai), profil Musik dan Dinamis dengan
+# surround lebih lebar (virtualizer mulai 328 Hz, surround-boost 96) dan kompresi ringan
+# (volmax 56). DAX_STOCK=1 = tuning bawaan.
+DAX_INGRES="$SRC/device/xiaomi/ingres/configs/dolby/dax-default.xml"
+DAX_FILES="hardware/dolby/proprietary/vendor/etc/dolby/dax-default.xml
+hardware/dolby/configs/dax/dax-default.xml
+hardware/dolby/configs/dax-default.xml
+vendor/xiaomi/ingres/proprietary/vendor/etc/dolby/dax-default.xml"
+dax_files() {   # dax-default.xml Dolby yang ada di source ini
+    local f
+    while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done <<<"$DAX_FILES"
+    return 0
+}
+unpatch_dax() {
+    local f
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        git -C "$(dirname "$f")" checkout -q -- "$(basename "$f")" 2>/dev/null || true
+    done < <(dax_files)
+}
+fix_dax() {
+    local f n=0
+    [ -f "$DAX_INGRES" ] || return 0
+    if [ "${DAX_STOCK:-0}" = 1 ]; then
+        unpatch_dax
+        return 0
+    fi
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        cmp -s "$DAX_INGRES" "$f" || cp -f "$DAX_INGRES" "$f"
+        n=1
+    done < <(dax_files)
+    [ $n = 1 ] && info "Tambalan: Dolby Atmos memakai tuning speaker POCO F4 GT (surround lebar, DAX_STOCK=1 = bawaan)"
+    return 0
+}
+
 patch_source() {
     fix_evox_upstream
     fix_dv_cfg
@@ -908,6 +949,7 @@ patch_source() {
     fix_omnijaws_strings
     drop_gamespace
     drop_game_dashboard
+    fix_dax
 }
 
 # Branch kernel yang dipakai sync terakhir (dari local manifest di source).
