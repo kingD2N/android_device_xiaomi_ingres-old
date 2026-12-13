@@ -22,6 +22,7 @@
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
+#   GBOARD_STOCK=1    Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -105,7 +106,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GAPPS='${GAPPS:-1}' CLOVER_MAINTAINER='${CLOVER_MAINTAINER:-kingD2N}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GBOARD_STOCK='${GBOARD_STOCK:-0}' GAPPS='${GAPPS:-1}' CLOVER_MAINTAINER='${CLOVER_MAINTAINER:-kingD2N}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -260,6 +261,7 @@ unfix_lineage_interfaces() {
 }
 
 unpatch_source() {
+    unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
@@ -359,12 +361,96 @@ fix_dv_cfg() {
     grep -q "^Tmax = $DV_TMAX\$" "$DV_CFG" && info "Tambalan: Dolby Vision memakai batas layar POCO F4 GT ($DV_TMAX nit, DCI-P3)"
     return 0
 }
+# Gboard ingres: Gboard Patches (jasonwu1994/Gboard-patches) + "Ingres default settings"
+# (setelan Gboard Patches bawaan dipulihkan sekali saat Gboard pertama dibuka; setelan pengguna
+# tidak pernah ditimpa). Dibuat workflow gboard-ingres.yml di kingD2N/APK, rilis tetap
+# "gboard-ingres" (sama dengan EvoX dan RROS). APK-nya menggantikan Gboard bawaan GApps (modul
+# presigned yang sama): tanda tangan Google tetap, dan sebagai aplikasi sistem tidak perlu CorePatch.
+# Gagal unduh atau sha256 tidak cocok -> Gboard bawaan GApps tetap dipakai. GBOARD_STOCK=1 = bawaan.
+GBOARD_URL="https://github.com/kingD2N/APK/releases/download/gboard-ingres/Gboard-ingres.apk"
+GBOARD_CACHE="$HOME/.cache/ingres-gboard"
+# Letak Gboard di paket GApps tiap ROM (Pixel GMS, vendor/gms AxionOS/PenguinOS/EvoX, AOSPA)
+GBOARD_APKS="vendor/pixel/gms/common/proprietary/product/app/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+vendor/gms/common/proprietary/product/app/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+vendor/gms/product/packages/apps/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+vendor/google/gms/proprietary/product/app/LatinImeGoogle/LatinImeGoogle.apk"
+# Anti update otomatis Play Store: penanda ini (di akar repo GApps) membuat device.mk memasang
+# sysconfig <update-ownership> (pemilik update Gboard = "android"), sehingga Play Store butuh
+# konfirmasi pengguna untuk menimpa Gboard ingres. Tambalan 0004 frameworks/base membuat aturan
+# itu juga berlaku setelah dirty flash dan "Copot update" (AOSP: hanya clean flash).
+GBOARD_MARK=.ingres-gboard-mod
+GBOARD_OWNER_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0004-pm-sysconfig-update-owner-existing-system-apps.patch"
+gboard_gms_apks() {   # Gboard GApps yang ada di source ini
+    local f
+    while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done <<<"$GBOARD_APKS"
+    return 0
+}
+unpatch_gboard() {
+    local f top
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        git -C "$(dirname "$f")" checkout -q -- "$(basename "$f")" 2>/dev/null || true
+        top=$(git -C "$(dirname "$f")" rev-parse --show-toplevel 2>/dev/null) && rm -f "$top/$GBOARD_MARK"
+    done < <(gboard_gms_apks)
+    if [ -f "$GBOARD_OWNER_PATCH" ] \
+            && git -C frameworks/base apply --check -R "$GBOARD_OWNER_PATCH" 2>/dev/null; then
+        git -C frameworks/base apply -R "$GBOARD_OWNER_PATCH" || true
+    fi
+}
+fix_gboard_owner() {
+    [ -f "$GBOARD_OWNER_PATCH" ] && [ -d frameworks/base/services ] || return 0
+    git -C frameworks/base apply --check -R "$GBOARD_OWNER_PATCH" 2>/dev/null && return 0   # sudah terpasang
+    if git -C frameworks/base apply "$GBOARD_OWNER_PATCH"; then
+        info "Tambalan: Play Store tidak bisa update Gboard ingres diam-diam"
+    else
+        err "Tambalan update owner Gboard tidak cocok lagi: perlindungan update hanya berlaku saat clean flash"
+    fi
+}
+fix_gboard() {
+    local apks f top sha got n=0
+    apks=$(gboard_gms_apks)
+    [ -n "$apks" ] || return 0   # build vanilla / susunan GApps berubah
+    case "${GAPPS:-}" in 0|vanilla|false) unpatch_gboard; return 0 ;; esac
+    if [ "${GBOARD_STOCK:-0}" = 1 ]; then
+        unpatch_gboard
+        return 0
+    fi
+    mkdir -p "$GBOARD_CACHE"
+    if ! sha=$(curl -fsSL --retry 2 "$GBOARD_URL.sha256" 2>/dev/null | awk '{print $1}') \
+            || ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+        err "Gboard ingres: rilis gboard-ingres tidak bisa dibaca, pakai Gboard bawaan GApps"
+        unpatch_gboard
+        return 0
+    fi
+    got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk" 2>/dev/null | awk '{print $1}')
+    if [ "$got" != "$sha" ]; then
+        info "Unduh Gboard ingres"
+        if ! curl -fL --retry 3 -o "$GBOARD_CACHE/Gboard-ingres.apk.part" "$GBOARD_URL"; then
+            err "Gboard ingres gagal diunduh, pakai Gboard bawaan GApps"
+            rm -f "$GBOARD_CACHE/Gboard-ingres.apk.part"; unpatch_gboard; return 0
+        fi
+        got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk.part" | awk '{print $1}')
+        if [ "$got" != "$sha" ]; then
+            err "Gboard ingres: sha256 tidak cocok, pakai Gboard bawaan GApps"
+            rm -f "$GBOARD_CACHE/Gboard-ingres.apk.part"; unpatch_gboard; return 0
+        fi
+        mv -f "$GBOARD_CACHE/Gboard-ingres.apk.part" "$GBOARD_CACHE/Gboard-ingres.apk"
+    fi
+    while IFS= read -r f; do
+        cmp -s "$GBOARD_CACHE/Gboard-ingres.apk" "$f" || { cp -f "$GBOARD_CACHE/Gboard-ingres.apk" "$f"; n=1; }
+        top=$(git -C "$(dirname "$f")" rev-parse --show-toplevel 2>/dev/null) && touch "$top/$GBOARD_MARK"
+    done <<<"$apks"
+    [ $n = 1 ] && info "Tambalan: Gboard ingres (Gboard Patches + setelan bawaan) menggantikan Gboard GApps (GBOARD_STOCK=1 = bawaan)"
+    fix_gboard_owner
+}
+
 patch_source() {
     fix_dv_cfg
     fix_aod_fade
     fix_lineage_interfaces
     fix_dolby_vision
     fix_gamekey
+    fix_gboard
 }
 
 # ------------------------------------------------------------------ sync
