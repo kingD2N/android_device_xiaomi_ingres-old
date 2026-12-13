@@ -513,6 +513,29 @@ fix_glimpse() {
     return 0
 }
 
+# frameworks/av EvoX (cnb) di-force-push 13 Des 2026 dengan basis lama (lineage-22.2/Android 15):
+# "libcodec2-aidl-V2-defaults" hilang (dipakai device/generic/goldfish LineageOS 24) dan
+# libcameraservice memakai "camera_package_name_defaults" yang belum ada definisinya, jadi soong
+# gagal. Selama upstream masih begitu, frameworks/av dikunci ke commit cnb terakhir yang jalan
+# (11 Des). Kalau upstream sudah normal lagi, tambalan ini tidak melakukan apa pun.
+EVOX_AV_URL="https://github.com/Evolution-X/frameworks_av"
+EVOX_AV_GOOD="6d54ac6f25eb04632d3de68fe91599302ef63ebd"
+fix_evox_av() {
+    local bp=frameworks/av/media/codec2/hal/aidl/Android.bp
+    [ -f "$bp" ] || return 0
+    grep -q '"libcodec2-aidl-V2-defaults"' "$bp" && return 0   # upstream normal / sudah dikunci
+    if ! git -C frameworks/av cat-file -e "$EVOX_AV_GOOD^{commit}" 2>/dev/null \
+            && ! git -C frameworks/av fetch -q --depth=1 "$EVOX_AV_URL" "$EVOX_AV_GOOD"; then
+        err "frameworks/av EvoX upstream rusak dan commit 11 Des gagal diunduh: build akan gagal di soong"
+        return 0
+    fi
+    if git -C frameworks/av checkout -q -f --detach "$EVOX_AV_GOOD"; then
+        info "Tambalan: frameworks/av EvoX upstream rusak (basis Android 15), pakai commit 11 Des ${EVOX_AV_GOOD:0:9}"
+    else
+        err "frameworks/av gagal dikunci ke ${EVOX_AV_GOOD:0:9}"
+    fi
+}
+
 # Gboard ingres: Gboard Patches (jasonwu1994/Gboard-patches) + "Ingres default settings"
 # (setelan Gboard Patches bawaan dipulihkan sekali saat Gboard pertama dibuka; setelan pengguna
 # tidak pernah ditimpa). Dibuat workflow gboard-ingres.yml di kingD2N/APK, rilis tetap
@@ -1098,6 +1121,7 @@ cek_checkout() {
 }
 
 patch_source() {
+    fix_evox_av
     fix_displayqos
     fix_gpu_driver
     fix_gcam
