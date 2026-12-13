@@ -513,26 +513,50 @@ fix_glimpse() {
     return 0
 }
 
-# frameworks/av EvoX (cnb) di-force-push 13 Des 2026 dengan basis lama (lineage-22.2/Android 15):
-# "libcodec2-aidl-V2-defaults" hilang (dipakai device/generic/goldfish LineageOS 24) dan
-# libcameraservice memakai "camera_package_name_defaults" yang belum ada definisinya, jadi soong
-# gagal. Selama upstream masih begitu, frameworks/av dikunci ke commit cnb terakhir yang jalan
-# (11 Des). Kalau upstream sudah normal lagi, tambalan ini tidak melakukan apa pun.
+# Repo upstream EvoX/crDroid yang sedang rusak dikunci ke commit terakhir yang jalan. Tiap kunci
+# hanya dipakai selama kerusakannya masih ada di source; kalau upstream sudah normal lagi, tidak
+# melakukan apa pun. repo sync berikutnya otomatis kembali ke commit upstream.
+# 1. frameworks/av (cnb) di-force-push 13 Des 2026 dengan basis lama (lineage-22.2/Android 15):
+#    "libcodec2-aidl-V2-defaults" hilang (dipakai device/generic/goldfish LineageOS 24) dan
+#    libcameraservice memakai "camera_package_name_defaults" yang belum ada definisinya.
 EVOX_AV_URL="https://github.com/Evolution-X/frameworks_av"
-EVOX_AV_GOOD="6d54ac6f25eb04632d3de68fe91599302ef63ebd"
-fix_evox_av() {
-    local bp=frameworks/av/media/codec2/hal/aidl/Android.bp
-    [ -f "$bp" ] || return 0
-    grep -q '"libcodec2-aidl-V2-defaults"' "$bp" && return 0   # upstream normal / sudah dikunci
-    if ! git -C frameworks/av cat-file -e "$EVOX_AV_GOOD^{commit}" 2>/dev/null \
-            && ! git -C frameworks/av fetch -q --depth=1 "$EVOX_AV_URL" "$EVOX_AV_GOOD"; then
-        err "frameworks/av EvoX upstream rusak dan commit 11 Des gagal diunduh: build akan gagal di soong"
+EVOX_AV_GOOD="6d54ac6f25eb04632d3de68fe91599302ef63ebd"   # cnb 11 Des
+# 2. system/security (cnb) 13 Des: keystore2 memakai crate libopenssl, tapi visibility
+#    external/rust/crates/openssl (AOSP android-17.0.0_r1) tidak mengizinkan keystore2.
+EVOX_KS_URL="https://github.com/Evolution-X/system_security"
+EVOX_KS_GOOD="0cd9c26f4deae3063e511ed5860a4b77c59c9237"   # cnb 11 Des
+# 3. LMOFreeform (crDroid 17.0) 13 Des memindahkan string sidebar ke packages/resources/apps
+#    crDroid 17.0, sedangkan EvoX masih memakai resources/apps 16.0: aapt2 gagal
+#    (string/sidebar_label tidak ada).
+EVOX_LMO_URL="https://github.com/crdroidandroid/android_packages_apps_LMOFreeform"
+EVOX_LMO_GOOD="47edd9f09abadaeb67a82e7a4829e4de16183670"  # 17.0 12 Des
+evox_pin() {   # $1=path $2=url $3=commit $4=keterangan
+    local p=$1 url=$2 good=$3 why=$4
+    if ! git -C "$p" cat-file -e "$good^{commit}" 2>/dev/null \
+            && ! git -C "$p" fetch -q --depth=1 "$url" "$good"; then
+        err "$p upstream rusak ($why) dan commit ${good:0:9} gagal diunduh: build akan gagal"
         return 0
     fi
-    if git -C frameworks/av checkout -q -f --detach "$EVOX_AV_GOOD"; then
-        info "Tambalan: frameworks/av EvoX upstream rusak (basis Android 15), pakai commit 11 Des ${EVOX_AV_GOOD:0:9}"
+    if git -C "$p" checkout -q -f --detach "$good"; then
+        info "Tambalan: $p upstream rusak ($why), pakai commit ${good:0:9}"
     else
-        err "frameworks/av gagal dikunci ke ${EVOX_AV_GOOD:0:9}"
+        err "$p gagal dikunci ke ${good:0:9}"
+    fi
+}
+fix_evox_upstream() {
+    local f=frameworks/av/media/codec2/hal/aidl/Android.bp
+    if [ -f "$f" ] && ! grep -q '"libcodec2-aidl-V2-defaults"' "$f"; then
+        evox_pin frameworks/av "$EVOX_AV_URL" "$EVOX_AV_GOOD" "basis Android 15"
+    fi
+    local ks=system/security/keystore2/Android.bp ossl=external/rust/crates/openssl/Android.bp
+    if [ -f "$ks" ] && [ -f "$ossl" ] && grep -q '"libopenssl"' "$ks" \
+            && ! grep -qE '"//system/security/keystore2(:__subpackages__)?"' "$ossl"; then
+        evox_pin system/security "$EVOX_KS_URL" "$EVOX_KS_GOOD" "keystore2 butuh libopenssl yang tidak terlihat"
+    fi
+    f=packages/apps/LMOFreeform/sidebar/app/src/main/res/values/strings.xml
+    if [ -f "$f" ] && ! grep -q 'name="sidebar_label"' "$f" \
+            && ! grep -rqs 'name="sidebar_label"' packages/resources/apps; then
+        evox_pin packages/apps/LMOFreeform "$EVOX_LMO_URL" "$EVOX_LMO_GOOD" "string sidebar pindah ke resources crDroid 17.0"
     fi
 }
 
@@ -1121,7 +1145,7 @@ cek_checkout() {
 }
 
 patch_source() {
-    fix_evox_av
+    fix_evox_upstream
     fix_displayqos
     fix_gpu_driver
     fix_gcam
