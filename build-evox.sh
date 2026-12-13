@@ -52,7 +52,6 @@
 #                      KERNEL66=1 kembali ke kernel 5.10 dan sisa 6.6 dihapus.
 #   GPU_DRIVER=1       kernel 6.6, PERCOBAAN: ganti driver GPU ke Adreno V@0800.77. Bawaan build
 #                      ini driver vendor V@0800.70 (V@0800.77 tidak stabil di ROM, dicabut 11/12/2026)
-#   GCAM=1             kernel 6.6: pasang GCam AGC (bawaan: MIUI Camera, tanpa GCam)
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
@@ -185,7 +184,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}' GPU_DRIVER='${GPU_DRIVER:-0}' GCAM='${GCAM:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GAPPS='${GAPPS:-1}' PIXEL_LAUNCHER='${PIXEL_LAUNCHER:-0}' RECENTS_SCREENSHOT='${RECENTS_SCREENSHOT:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GLIMPSE='${GLIMPSE:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' KERNEL_LTS='${KERNEL_LTS:-0}' KERNEL66='${KERNEL66:-0}' GPU_DRIVER='${GPU_DRIVER:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -674,7 +673,6 @@ unpatch_source() {
     unpatch_dax
     unpatch_displayqos
     unpatch_gpu_driver
-    unpatch_gcam
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
@@ -913,92 +911,6 @@ fix_gpu_driver() {
     fi
     info "PERCOBAAN (GPU_DRIVER=1): driver GPU Adreno V@0800.77 menggantikan V@0800.70"
 }
-# Kernel 6.6, opsional (GCAM=1): GCam AGC 9.2.113 (com.agc.gcam92). Kamera bawaan 6.6 = MIUI
-# Camera; device tree evox-cnb-6.6 memasang GCamAGC hanya kalau modul vendor/ingres/gcam ada.
-# Tanpa GCAM=1 folder itu dihapus (sync maupun build), dan file GCam hasil build lama di out/
-# dihapus otomatis oleh build system karena tidak lagi termasuk paket yang dipasang.
-# APK (asli, tanda tangan AGC) diambil dari rilis kingD2N/ALL-PROJECT-D2N "AGC", disimpan di
-# cache dan wajib cocok sha256 di bawah. Bisa juga ditaruh manual di
-# ~/.cache/ingres-gcam/GCam-AGC.apk. Pustaka native diekstrak ke lib/arm64 karena aplikasi
-# sistem yang belum diperbarui tidak mengekstrak pustaka dari APK (extractNativeLibs=true).
-# Hanya untuk source kernel 6.6. GCAM_SHA256=<sha256> untuk versi APK lain.
-GCAM_SHA256="${GCAM_SHA256:-f42d9d9160c388225ef3638f01031b704522cd81f06faa6de2d2552308e4079a}"
-GCAM_URL="${GCAM_URL:-https://github.com/kingD2N/ALL-PROJECT-D2N/releases/download/AGC/Kamera.9.2.113.585804376.14.apk}"
-GCAM_CACHE="$HOME/.cache/ingres-gcam"
-GCAM_DIR=vendor/ingres/gcam
-unpatch_gcam() {
-    rm -rf "$GCAM_DIR"
-}
-gcam_get() {
-    local f="$GCAM_CACHE/GCam-AGC.apk"
-    mkdir -p "$GCAM_CACHE"
-    [ "$(sha256sum "$f" 2>/dev/null | awk '{print $1}')" = "$GCAM_SHA256" ] && return 0
-    info "Unduh GCam AGC (${GCAM_URL##*/}, 426 MB)"
-    curl -fL --retry 3 -o "$f.part" "$GCAM_URL" || { rm -f "$f.part"; return 1; }
-    if [ "$(sha256sum "$f.part" | awk '{print $1}')" != "$GCAM_SHA256" ]; then
-        err "GCam AGC: sha256 tidak cocok dengan APK yang diharapkan"
-        rm -f "$f.part"
-        return 1
-    fi
-    mv -f "$f.part" "$f"
-}
-fix_gcam() {
-    # Bawaan: MIUI Camera (device tree evox-cnb-6.6). GCam hanya kalau diminta: GCAM=1.
-    if ! kernel66_synced || [ "${GCAM:-0}" != 1 ]; then
-        unpatch_gcam
-        return 0
-    fi
-    if ! command -v unzip >/dev/null; then
-        err "GCam AGC dilewati: perintah unzip tidak ada di server"
-        unpatch_gcam
-        return 0
-    fi
-    if ! gcam_get; then
-        err "GCam AGC gagal diunduh (rilis kingD2N/ALL-PROJECT-D2N AGC): ROM tanpa GCam, kamera hanya Aperture"
-        unpatch_gcam
-        return 0
-    fi
-    local apk="$GCAM_CACHE/GCam-AGC.apk" libs l
-    if [ -f "$GCAM_DIR/GCamAGC.apk" ] && cmp -s "$apk" "$GCAM_DIR/GCamAGC.apk" \
-        && grep -q '^LOCAL_REPLACE_PREBUILT_APK_INSTALLED' "$GCAM_DIR/Android.mk" 2>/dev/null; then
-        info "Tambalan: GCam AGC (com.agc.gcam92) menggantikan MIUI Camera"
-        return 0
-    fi
-    rm -rf "$GCAM_DIR"
-    mkdir -p "$GCAM_DIR/lib/arm64"
-    cp -f "$apk" "$GCAM_DIR/GCamAGC.apk"
-    unzip -q -o -j "$GCAM_DIR/GCamAGC.apk" 'lib/arm64-v8a/*.so' -d "$GCAM_DIR/lib/arm64" || {
-        err "GCam AGC: pustaka native gagal diekstrak, ROM tanpa GCam"
-        unpatch_gcam
-        return 0
-    }
-    libs=""
-    for l in "$GCAM_DIR"/lib/arm64/*.so; do
-        libs="$libs \\"$'\n'"    lib/arm64/${l##*/}"
-    done
-    cat > "$GCAM_DIR/Android.mk" <<EOF
-# Dibuat build-evox.sh (fix_gcam), jangan diedit manual.
-LOCAL_PATH := \$(call my-dir)
-include \$(CLEAR_VARS)
-LOCAL_MODULE := GCamAGC
-LOCAL_MODULE_CLASS := APPS
-LOCAL_MODULE_TAGS := optional
-LOCAL_MODULE_SUFFIX := \$(COMMON_ANDROID_PACKAGE_SUFFIX)
-LOCAL_SRC_FILES := GCamAGC.apk
-# APK dipasang apa adanya (tanpa uncompress .so / zipalign). GCam AGC memakai libpairipcore
-# (anti-ubah): APK yang diubah build system (426 -> 513 MB) membuatnya crash SIGSEGV.
-LOCAL_REPLACE_PREBUILT_APK_INSTALLED := \$(LOCAL_PATH)/GCamAGC.apk
-LOCAL_CERTIFICATE := PRESIGNED
-LOCAL_PRODUCT_MODULE := true
-LOCAL_DEX_PREOPT := false
-LOCAL_ENFORCE_USES_LIBRARIES := false
-LOCAL_MULTILIB := 64
-LOCAL_PREBUILT_JNI_LIBS :=$libs
-include \$(BUILD_PREBUILT)
-EOF
-    info "Tambalan: GCam AGC (com.agc.gcam92) menggantikan MIUI Camera"
-}
-
 # OmniJaws (cuaca) EvoX kadang lebih dulu memakai string baru daripada packages/resources/apps.
 # 28 Nov 2026: tab per jam, notifikasi prakiraan, galat API key -> build gagal "unresolved
 # reference R.string.omnijaws_...". String yang belum ada ditambahkan ke resources (teks Inggris
@@ -1189,7 +1101,6 @@ patch_source() {
     fix_evox_upstream
     fix_displayqos
     fix_gpu_driver
-    fix_gcam
     fix_dv_cfg
     fix_aod_fade
     fix_dolby_vision
