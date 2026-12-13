@@ -340,7 +340,7 @@
         <mi-virtualizer-binaural-steering-enable value="false"/>
         <peak-value value="241"/>
         <surround-decoder-enable value="true"/>
-        <surround-boost value="64"/>
+        <surround-boost value="96"/>
         <volmax-boost value="56"/>
         <hearing-protection-enable value="false"/>
         <hearing-protection-rms-averaging-time-win-len value="6"/>
@@ -552,7 +552,7 @@
         <mi-virtualizer-binaural-steering-enable value="false"/>
         <peak-value value="240"/>
         <surround-decoder-enable value="true"/>
-        <surround-boost value="64"/>
+        <surround-boost value="96"/>
         <volmax-boost value="16"/>
         <hearing-protection-enable value="false"/>
         <hearing-protection-rms-averaging-time-win-len value="6"/>

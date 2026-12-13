@@ -748,7 +748,7 @@ fix_dv_cfg() {
 # Dolby Atmos: tuning speaker POCO F4 GT. dax-default.xml bawaan hardware/dolby adalah tuning
 # speaker Sony. Diganti configs/dolby/dax-default.xml: tuning speaker Xiaomi yang disesuaikan untuk
 # DAX3 hardware/dolby (virtual-bass-harmgains 4 nilai), profil Musik dan Dinamis dengan surround
-# lebih lebar (virtualizer mulai 328 Hz, surround-boost 64) dan kompresi ringan (volmax 56).
+# lebih lebar (virtualizer mulai 328 Hz, surround-boost 96) dan kompresi ringan (volmax 56).
 # Diuji di HP 13/12/2026 tanpa error dms. DAX_STOCK=1 = tuning bawaan hardware/dolby.
 DAX_CFG=hardware/dolby/proprietary/vendor/etc/dolby/dax-default.xml
 DAX_INGRES="$SRC/device/xiaomi/ingres/configs/dolby/dax-default.xml"
