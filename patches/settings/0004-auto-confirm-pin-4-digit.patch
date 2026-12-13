@@ -1,0 +1,24 @@
+diff --git a/src/com/android/settings/password/ChooseLockPassword.java b/src/com/android/settings/password/ChooseLockPassword.java
+index 5496b14..710ebac 100644
+--- a/src/com/android/settings/password/ChooseLockPassword.java
++++ b/src/com/android/settings/password/ChooseLockPassword.java
+@@ -252,7 +252,9 @@ public class ChooseLockPassword extends SettingsActivity {
+         private static final String KEY_IS_AUTO_CONFIRM_CHECK_MANUALLY_CHANGED =
+                 "auto_confirm_option_set_manually";
+ 
+-        private static final int MIN_AUTO_PIN_REQUIREMENT_LENGTH = 6;
++        // ingres: PIN 4-5 digit juga bisa konfirmasi otomatis (AOSP: minimal 6)
++        private static final int MIN_AUTO_PIN_REQUIREMENT_LENGTH =
++                LockPatternUtils.MIN_AUTO_PIN_REQUIREMENT_LENGTH;
+ 
+         private LockscreenCredential mCurrentCredential;
+         private LockscreenCredential mChosenPassword;
+@@ -1125,7 +1127,7 @@ public class ChooseLockPassword extends SettingsActivity {
+                 mAutoPinConfirmOption.setVisibility(View.VISIBLE);
+                 mAutoConfirmSecurityMessage.setVisibility(View.VISIBLE);
+                 if (!mIsAutoPinConfirmOptionSetManually) {
+-                    mAutoPinConfirmOption.setChecked(length == MIN_AUTO_PIN_REQUIREMENT_LENGTH);
++                    mAutoPinConfirmOption.setChecked(length <= 6);
+                 }
+             } else {
+                 mAutoPinConfirmOption.setVisibility(View.GONE);

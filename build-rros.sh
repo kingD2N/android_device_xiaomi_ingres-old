@@ -302,6 +302,19 @@ FW_VOLHAPTIC_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0006-Syste
 # Tombol volume: satu getar ringan tiap kali ditekan (PhoneWindowManager); getar slider
 # volume dimatikan bawaan (rr_volume_tick = 0) di dialog dan panel volume SystemUI.
 FW_VOLKEY_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0007-volume-key-haptic-once.patch"
+# Kunci layar: PIN 4-5 digit juga bisa "Konfirmasi buka kunci otomatis" (AOSP hanya PIN >= 6
+# digit), jadi kunci langsung terbuka begitu PIN benar tanpa menekan OK. Aktifkan di Setelan >
+# Keamanan > Kunci layar > ikon gerigi. Pilihan itu juga muncul (tercentang) saat membuat PIN baru.
+FW_AUTOPIN_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0008-lockscreen-auto-confirm-pin-4-digit.patch"
+SET_AUTOPIN_PATCH="$SRC/device/xiaomi/ingres/patches/settings/0004-auto-confirm-pin-4-digit.patch"
+fix_auto_pin() {
+    apply_tree_patch frameworks/base "$FW_AUTOPIN_PATCH" \
+        core/java/com/android/internal/widget/LockPatternUtils.java \
+        "kunci layar: PIN 4 digit bisa konfirmasi otomatis (framework)"
+    apply_tree_patch packages/apps/Settings "$SET_AUTOPIN_PATCH" \
+        src/com/android/settings/password/ChooseLockPassword.java \
+        "kunci layar: PIN 4 digit bisa konfirmasi otomatis (Settings)"
+}
 fix_scroll_haptic() {
     apply_tree_patch frameworks/base "$FW_VOLKEY_PATCH" \
         services/core/java/com/android/server/policy/PhoneWindowManager.java \
@@ -630,9 +643,10 @@ unpatch_source() {
     if [ -f "$SET_PISTYLE_PATCH" ] && git -C packages/apps/Settings apply --check -R "$SET_PISTYLE_PATCH" 2>/dev/null; then
         git -C packages/apps/Settings apply -R "$SET_PISTYLE_PATCH" || true
     fi
-    # Tambalan getar & multi audio dibuka dulu supaya repo sync tidak bentrok dengan perubahan lokal
+    # Tambalan getar, multi audio & PIN otomatis dibuka dulu supaya repo sync tidak bentrok dengan perubahan lokal
     local p
-    for p in "$SET_MULTIAUDIO_PATCH:packages/apps/Settings" "$FW_VOLKEY_PATCH:frameworks/base" \
+    for p in "$SET_AUTOPIN_PATCH:packages/apps/Settings" "$FW_AUTOPIN_PATCH:frameworks/base" \
+             "$SET_MULTIAUDIO_PATCH:packages/apps/Settings" "$FW_VOLKEY_PATCH:frameworks/base" \
              "$FW_VOLHAPTIC_PATCH:frameworks/base" "$FW_SCROLLHAPTIC_PATCH:frameworks/base"; do
         if [ -f "${p%%:*}" ] && git -C "${p##*:}" apply --check -R "${p%%:*}" 2>/dev/null; then
             git -C "${p##*:}" apply -R "${p%%:*}" || true
@@ -763,6 +777,7 @@ patch_source() {
     fix_launcher3_bubble
     fix_per_app_refresh_rate
     fix_scroll_haptic
+    fix_auto_pin
     fix_package_installer
     fix_gboard
     fix_glimpse
