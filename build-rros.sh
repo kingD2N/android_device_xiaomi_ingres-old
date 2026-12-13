@@ -19,6 +19,7 @@
 #   GAPPS=0            build vanilla tanpa GApps
 #   GAPPS=both         build dua-duanya berurutan (GApps lalu vanilla)
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
+#   DAX_STOCK=1       tuning Dolby Atmos bawaan hardware/dolby (default: tuning speaker ingres)
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
 #   GBOARD_STOCK=1     Gboard GMS biasa (default: Gboard ingres = Gboard Patches + setelan bawaan)
@@ -111,7 +112,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GLIMPSE='${GLIMPSE:-1}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GLIMPSE='${GLIMPSE:-1}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' DAX_STOCK='${DAX_STOCK:-0}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -602,6 +603,7 @@ drop_game_dashboard() {
 
 unpatch_source() {
     unpatch_dv_cfg
+    unpatch_dax
     unpatch_aod_fade
     unpatch_signing
     # frameworks/base: dibuka terbalik dari urutan pasang (0004, 0003, 0001, 0002)
@@ -729,8 +731,31 @@ fix_dv_cfg() {
     grep -q "^Tmax = $DV_TMAX\$" "$DV_CFG" && info "Tambalan: Dolby Vision memakai batas layar POCO F4 GT ($DV_TMAX nit, DCI-P3)"
     return 0
 }
+# Dolby Atmos: tuning speaker POCO F4 GT. dax-default.xml bawaan hardware/dolby adalah tuning
+# speaker Sony. Diganti configs/dolby/dax-default.xml: tuning speaker Xiaomi yang disesuaikan untuk
+# DAX3 hardware/dolby (virtual-bass-harmgains 4 nilai), profil Musik dan Dinamis dengan surround
+# lebih lebar (virtualizer mulai 328 Hz, surround-boost 64) dan kompresi ringan (volmax 56).
+# Diuji di HP 13/12/2026 tanpa error dms. DAX_STOCK=1 = tuning bawaan hardware/dolby.
+DAX_CFG=hardware/dolby/proprietary/vendor/etc/dolby/dax-default.xml
+DAX_INGRES="$SRC/device/xiaomi/ingres/configs/dolby/dax-default.xml"
+unpatch_dax() {
+    [ -d hardware/dolby/.git ] || [ -f hardware/dolby/.git ] || return 0
+    git -C hardware/dolby checkout -q -- proprietary/vendor/etc/dolby/dax-default.xml 2>/dev/null
+    return 0
+}
+fix_dax() {
+    [ -f "$DAX_CFG" ] && [ -f "$DAX_INGRES" ] || return 0
+    if [ "${DAX_STOCK:-0}" = 1 ]; then
+        unpatch_dax
+        return 0
+    fi
+    cp -f "$DAX_INGRES" "$DAX_CFG" \
+        && info "Tambalan: Dolby Atmos memakai tuning speaker POCO F4 GT (surround lebar, DAX_STOCK=1 = bawaan)"
+    return 0
+}
 patch_source() {
     fix_dv_cfg
+    fix_dax
     fix_aod_fade
     fix_dolby_vision
     fix_gamekey
