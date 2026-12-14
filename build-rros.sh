@@ -307,13 +307,28 @@ FW_VOLKEY_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0007-volume-k
 # Keamanan > Kunci layar > ikon gerigi. Pilihan itu juga muncul (tercentang) saat membuat PIN baru.
 FW_AUTOPIN_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0008-lockscreen-auto-confirm-pin-4-digit.patch"
 SET_AUTOPIN_PATCH="$SRC/device/xiaomi/ingres/patches/settings/0004-auto-confirm-pin-4-digit.patch"
+# Sejak 13/12/2026 source RROS sendiri sudah memakai batas 4 digit (framework & Settings);
+# tambalan hanya dipasang pada source lama yang masih 6.
+FW_AUTOPIN_FILE=core/java/com/android/internal/widget/LockPatternUtils.java
+SET_AUTOPIN_FILE=src/com/android/settings/password/ChooseLockPassword.java
+autopin_builtin() {   # autopin_builtin <folder repo> <berkas>
+    grep -q 'MIN_AUTO_PIN_REQUIREMENT_LENGTH = 4;' "$1/$2" 2>/dev/null \
+        && ! git -C "$1" diff --quiet -- "$2" 2>/dev/null && return 1
+    grep -q 'MIN_AUTO_PIN_REQUIREMENT_LENGTH = 4;' "$1/$2" 2>/dev/null
+}
 fix_auto_pin() {
-    apply_tree_patch frameworks/base "$FW_AUTOPIN_PATCH" \
-        core/java/com/android/internal/widget/LockPatternUtils.java \
-        "kunci layar: PIN 4 digit bisa konfirmasi otomatis (framework)"
-    apply_tree_patch packages/apps/Settings "$SET_AUTOPIN_PATCH" \
-        src/com/android/settings/password/ChooseLockPassword.java \
-        "kunci layar: PIN 4 digit bisa konfirmasi otomatis (Settings)"
+    if autopin_builtin frameworks/base "$FW_AUTOPIN_FILE"; then
+        info "Kunci layar: PIN 4 digit konfirmasi otomatis sudah bawaan source RROS (framework)"
+    else
+        apply_tree_patch frameworks/base "$FW_AUTOPIN_PATCH" "$FW_AUTOPIN_FILE" \
+            "kunci layar: PIN 4 digit bisa konfirmasi otomatis (framework)"
+    fi
+    if autopin_builtin packages/apps/Settings "$SET_AUTOPIN_FILE"; then
+        info "Kunci layar: PIN 4 digit konfirmasi otomatis sudah bawaan source RROS (Settings)"
+    else
+        apply_tree_patch packages/apps/Settings "$SET_AUTOPIN_PATCH" "$SET_AUTOPIN_FILE" \
+            "kunci layar: PIN 4 digit bisa konfirmasi otomatis (Settings)"
+    fi
 }
 # Kecerahan otomatis: penyesuaian sementara (slider kecerahan saat mode otomatis) yang nilainya
 # sama dengan setelan dibersihkan. Kalau tertinggal, DisplayPowerController menganggap kecerahan
