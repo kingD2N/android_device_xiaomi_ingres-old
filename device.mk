@@ -31,8 +31,11 @@ PRODUCT_COPY_FILES += \
 
 # Kecerahan otomatis halus: konfigurasi layar MIUI dengan laju transisi sendiri. Dipasang di
 # /product karena DisplayDeviceConfig membaca /product lebih dulu daripada /vendor.
+# ID layar di ROM ini 4630946545580055169 (port 129, sama dengan addons dan sidik jari);
+# 4630946545580055170 adalah nama berkas MIUI, tetap dipasang untuk jaga-jaga.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/displayconfig/display_id_4630946545580055170.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/displayconfig/display_id_4630946545580055170.xml
+    $(LOCAL_PATH)/configs/displayconfig/display_ingres.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/displayconfig/display_id_4630946545580055169.xml \
+    $(LOCAL_PATH)/configs/displayconfig/display_ingres.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/displayconfig/display_id_4630946545580055170.xml
 
 # Gboard ingres (build-rros.sh fix_gboard): Play Store tidak bisa update Gboard mod diam-diam.
 # Penanda hanya dibuat saat Gboard ingres terpasang; GBOARD_STOCK=1 = Gboard GMS biasa.

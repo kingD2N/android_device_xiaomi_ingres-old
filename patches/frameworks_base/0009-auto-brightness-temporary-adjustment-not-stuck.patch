@@ -1,0 +1,29 @@
+diff --git a/services/core/java/com/android/server/display/brightness/strategy/AutomaticBrightnessStrategy.java b/services/core/java/com/android/server/display/brightness/strategy/AutomaticBrightnessStrategy.java
+index d511e46..40a12c0 100644
+--- a/services/core/java/com/android/server/display/brightness/strategy/AutomaticBrightnessStrategy.java
++++ b/services/core/java/com/android/server/display/brightness/strategy/AutomaticBrightnessStrategy.java
+@@ -256,6 +256,8 @@ public class AutomaticBrightnessStrategy implements DisplayBrightnessStrategy{
+         }
+         if (mAutoBrightnessAdjustment == mPendingAutoBrightnessAdjustment) {
+             mPendingAutoBrightnessAdjustment = Float.NaN;
++            // ingres: slider sudah dilepas di nilai yang sama, penyesuaian sementara selesai.
++            mTemporaryAutoBrightnessAdjustment = Float.NaN;
+             return false;
+         }
+         mAutoBrightnessAdjustment = mPendingAutoBrightnessAdjustment;
+@@ -583,6 +585,15 @@ public class AutomaticBrightnessStrategy implements DisplayBrightnessStrategy{
+      * auto-brightness mode, but hasn't settled to a value yet
+      */
+     private float updateTemporaryAutoBrightnessAdjustments() {
++        // ingres: penyesuaian sementara yang nilainya sama dengan setelan tidak berarti apa-apa,
++        // tapi selama masih terpasang, DisplayPowerController menganggap kecerahan "sementara"
++        // dan semua perubahan kecerahan otomatis diterapkan seketika tanpa animasi (loncat).
++        // Menulis setelan dengan nilai yang sama tidak memicu pembersihan, jadi tanpa ini
++        // nilainya tertinggal sampai reboot.
++        if (!Float.isNaN(mTemporaryAutoBrightnessAdjustment)
++                && mTemporaryAutoBrightnessAdjustment == mAutoBrightnessAdjustment) {
++            mTemporaryAutoBrightnessAdjustment = Float.NaN;
++        }
+         mAppliedTemporaryAutoBrightnessAdjustment =
+                 !Float.isNaN(mTemporaryAutoBrightnessAdjustment);
+         // We do not update the mAutoBrightnessAdjustment with mTemporaryAutoBrightnessAdjustment

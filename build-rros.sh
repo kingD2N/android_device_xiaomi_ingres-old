@@ -315,6 +315,16 @@ fix_auto_pin() {
         src/com/android/settings/password/ChooseLockPassword.java \
         "kunci layar: PIN 4 digit bisa konfirmasi otomatis (Settings)"
 }
+# Kecerahan otomatis: penyesuaian sementara (slider kecerahan saat mode otomatis) yang nilainya
+# sama dengan setelan dibersihkan. Kalau tertinggal, DisplayPowerController menganggap kecerahan
+# "sementara" dan semua perubahan kecerahan otomatis langsung loncat tanpa animasi sampai reboot
+# (terlihat di dumpsys display: mAppliedTemporaryAutoBrightnessAdjustment=true, rampSpeed=0.0).
+FW_BRIGHTADJ_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0009-auto-brightness-temporary-adjustment-not-stuck.patch"
+fix_auto_brightness() {
+    apply_tree_patch frameworks/base "$FW_BRIGHTADJ_PATCH" \
+        services/core/java/com/android/server/display/brightness/strategy/AutomaticBrightnessStrategy.java \
+        "kecerahan otomatis tidak loncat (penyesuaian sementara tidak tertinggal)"
+}
 fix_scroll_haptic() {
     apply_tree_patch frameworks/base "$FW_VOLKEY_PATCH" \
         services/core/java/com/android/server/policy/PhoneWindowManager.java \
@@ -645,7 +655,8 @@ unpatch_source() {
     fi
     # Tambalan getar, multi audio & PIN otomatis dibuka dulu supaya repo sync tidak bentrok dengan perubahan lokal
     local p
-    for p in "$SET_AUTOPIN_PATCH:packages/apps/Settings" "$FW_AUTOPIN_PATCH:frameworks/base" \
+    for p in "$FW_BRIGHTADJ_PATCH:frameworks/base" \
+             "$SET_AUTOPIN_PATCH:packages/apps/Settings" "$FW_AUTOPIN_PATCH:frameworks/base" \
              "$SET_MULTIAUDIO_PATCH:packages/apps/Settings" "$FW_VOLKEY_PATCH:frameworks/base" \
              "$FW_VOLHAPTIC_PATCH:frameworks/base" "$FW_SCROLLHAPTIC_PATCH:frameworks/base"; do
         if [ -f "${p%%:*}" ] && git -C "${p##*:}" apply --check -R "${p%%:*}" 2>/dev/null; then
@@ -778,6 +789,7 @@ patch_source() {
     fix_per_app_refresh_rate
     fix_scroll_haptic
     fix_auto_pin
+    fix_auto_brightness
     fix_package_installer
     fix_gboard
     fix_glimpse

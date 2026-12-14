@@ -3,6 +3,8 @@
     Konfigurasi layar POCO F4 GT (ingres), salinan MIUI (vendor/etc/displayconfig) yang
     dihaluskan. Dipasang di /product: DisplayDeviceConfig membaca /product lebih dulu
     daripada /vendor, jadi berkas vendor bawaan tidak perlu diubah.
+    Nama terpasang: display_id_4630946545580055169.xml (ID layar yang dipakai ROM, port 129)
+    dan display_id_4630946545580055170.xml (nama berkas MIUI).
 
     Perubahan dari versi MIUI:
     - laju transisi kecerahan otomatis ditulis sendiri (sebelumnya jatuh ke config.xml:
