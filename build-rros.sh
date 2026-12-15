@@ -796,8 +796,9 @@ fix_dax() {
     return 0
 }
 # Audio spasial Dolby (Spatializer libswspatializer) tanpa kresek.
-# Penyebab kresek (diukur di HP 15/12/2026 dengan termius/spasial.sh): HAL audio sm8450 tidak
-# mengenal flag SPATIALIZER sehingga output spasial jatuh ke jalur low latency (4-5 ms x 2).
+# Penyebab kresek (diukur di HP 15/12/2026 dengan termius/spasial.sh): HAL audio sm8450 (HIDL
+# 7.0) tidak mengenal flag SPATIALIZER; libaudiohal menggantinya dengan FAST|DEEP_BUFFER dan
+# HAL memilih FAST = jalur low latency (4-5 ms x 2).
 # Tiap kali aplikasi membuka/menutup suara (mis. pratinjau video Shopee saat scroll), Dolby
 # membuat ulang Music Listener dan mengirim puluhan parameter ke DAP; pemrosesan DAP tersendat
 # sampai 26 ms -> output 4-10 ms kekurangan data -> kresek (jumlah "disc" timestamp = jumlah
@@ -809,10 +810,15 @@ AHAL_DIR=hardware/qcom-caf/sm8450/audio/primary-hal
 AHAL_SPATIAL_PATCH="$SRC/device/xiaomi/ingres/patches/audio_primary_hal/0001-spatializer-deep-buffer.patch"
 SPATIAL_AUDIO_DIR=device/xiaomi/sm8450-common/audio
 SPATIAL_XMLS="audio_policy_configuration.xml audio_policy_configuration_a2dp_offload_disabled.xml audio_effects.xml"
+# Tanda tambalan HAL audio spasial (versi sekarang dan versi pertama 15/12/2026).
+AHAL_SPATIAL_MARK='IsSpatializerOutput\|SpatializerThread) memproses'
 unpatch_spatial_audio() {
     local f
     if [ -f "$AHAL_SPATIAL_PATCH" ] && git -C "$AHAL_DIR" apply --check -R "$AHAL_SPATIAL_PATCH" 2>/dev/null; then
         git -C "$AHAL_DIR" apply -R "$AHAL_SPATIAL_PATCH" || true
+    fi
+    if grep -q "$AHAL_SPATIAL_MARK" "$AHAL_DIR/hal/AudioStream.cpp" 2>/dev/null; then
+        git -C "$AHAL_DIR" checkout -q -- hal/AudioStream.cpp 2>/dev/null || true
     fi
     [ -d "$SPATIAL_AUDIO_DIR" ] || return 0
     for f in $SPATIAL_XMLS; do
@@ -826,8 +832,13 @@ fix_spatial_audio() {
         return 0
     fi
     [ -f "$AHAL_DIR/hal/AudioStream.cpp" ] && [ -f "$SPATIAL_AUDIO_DIR/audio_effects.xml" ] || return 0
+    # Tambalan versi pertama (hanya flag SPATIALIZER, tidak pernah sampai ke HAL HIDL 7.0)
+    # dibuang dulu supaya tidak menumpuk dengan versi sekarang.
+    if grep -q 'SpatializerThread) memproses' "$AHAL_DIR/hal/AudioStream.cpp"; then
+        git -C "$AHAL_DIR" checkout -q -- hal/AudioStream.cpp 2>/dev/null || true
+    fi
     apply_tree_patch "$AHAL_DIR" "$AHAL_SPATIAL_PATCH" hal/AudioStream.cpp \
-        "HAL audio: output spasial memakai deep buffer 40 ms (anti kresek)"
+        "HAL audio: output spasial (FAST|DEEP_BUFFER dari HIDL 7.0) memakai deep buffer 40 ms"
     if ! git -C "$AHAL_DIR" apply --check -R "$AHAL_SPATIAL_PATCH" 2>/dev/null; then
         err "Audio spasial tidak dipasang: tambalan HAL audio tidak terpasang (tanpa itu suara kresek)"
         unpatch_spatial_audio

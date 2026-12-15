@@ -1,25 +1,45 @@
 diff --git a/hal/AudioStream.cpp b/hal/AudioStream.cpp
-index f313125eea47..7454da7a469a 100755
+index f313125..feb1745 100755
 --- a/hal/AudioStream.cpp
 +++ b/hal/AudioStream.cpp
-@@ -1853,6 +1853,11 @@ pal_stream_type_t StreamOutPrimary::GetPalStreamType(
-         palStreamType = PAL_STREAM_RAW;
-     } else if (halStreamFlags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER) {
-         palStreamType = PAL_STREAM_DEEP_BUFFER;
-+    } else if (halStreamFlags & AUDIO_OUTPUT_FLAG_SPATIALIZER) {
-+        // Spatializer (AudioFlinger SpatializerThread) memproses efek spasial di CPU. Jalur
-+        // low latency bawaan (5 ms x 2) terlalu pendek: efek Dolby bisa tersendat >20 ms saat
-+        // sesi audio dibuka/ditutup, lalu suara kresek. Pakai deep buffer (40 ms x 2).
-+        palStreamType = PAL_STREAM_DEEP_BUFFER;
-     } else if (halStreamFlags ==
-                     (AUDIO_OUTPUT_FLAG_DIRECT|AUDIO_OUTPUT_FLAG_MMAP_NOIRQ)) {
-         // mmap_no_irq_out: to be confirmed
-@@ -3211,6 +3216,8 @@ int StreamOutPrimary::GetOutputUseCase(audio_output_flags_t halStreamFlags)
+@@ -1837,6 +1837,19 @@ pal_stream_type_t StreamInPrimary::GetPalStreamType(
+     return palStreamType;
+ }
+ 
++/*
++ * Output Spatializer AudioFlinger (Audio spasial). HAL HIDL < 7.1 tidak mengenal flag
++ * SPATIALIZER, jadi libaudiohal menggantinya dengan FAST|DEEP_BUFFER (b/193496180); kombinasi
++ * itu tidak dipakai output lain. Tanpa penanganan ini output jatuh ke jalur low latency
++ * (4-5 ms x 2): efek Dolby yang memproses di CPU bisa tersendat >20 ms saat sesi audio
++ * dibuka/ditutup, lalu suara kresek. Output spasial memakai deep buffer (40 ms x 2).
++ */
++static inline bool IsSpatializerOutput(audio_output_flags_t flags) {
++    constexpr uint32_t kHidlSpatializer = AUDIO_OUTPUT_FLAG_FAST | AUDIO_OUTPUT_FLAG_DEEP_BUFFER;
++    return (flags & AUDIO_OUTPUT_FLAG_SPATIALIZER) != 0 ||
++           (flags & kHidlSpatializer) == kHidlSpatializer;
++}
++
+ pal_stream_type_t StreamOutPrimary::GetPalStreamType(
+                                     audio_output_flags_t halStreamFlags) {
+     pal_stream_type_t palStreamType = PAL_STREAM_LOW_LATENCY;
+@@ -1844,6 +1857,9 @@ pal_stream_type_t StreamOutPrimary::GetPalStreamType(
+         palStreamType = PAL_STREAM_VOIP_RX;
+         return palStreamType;
+     }
++    if (IsSpatializerOutput(halStreamFlags)) {
++        return PAL_STREAM_DEEP_BUFFER;
++    }
+     if ((halStreamFlags & AUDIO_OUTPUT_FLAG_RAW) != 0) {
+         palStreamType = PAL_STREAM_ULTRA_LOW_LATENCY;
+     } else if ((halStreamFlags & AUDIO_OUTPUT_FLAG_FAST) != 0) {
+@@ -3205,7 +3221,9 @@ int StreamOutPrimary::GetOutputUseCase(audio_output_flags_t halStreamFlags)
+             usecase = USECASE_AUDIO_PLAYBACK_OFFLOAD;
+         else
+             usecase = USECASE_AUDIO_PLAYBACK_OFFLOAD2;
+-    } else if (halStreamFlags & AUDIO_OUTPUT_FLAG_RAW)
++    } else if (IsSpatializerOutput(halStreamFlags))
++        usecase = USECASE_AUDIO_PLAYBACK_DEEP_BUFFER;   // lihat IsSpatializerOutput
++    else if (halStreamFlags & AUDIO_OUTPUT_FLAG_RAW)
+         usecase = USECASE_AUDIO_PLAYBACK_ULL;
+     else if (halStreamFlags & AUDIO_OUTPUT_FLAG_FAST)
          usecase = USECASE_AUDIO_PLAYBACK_LOW_LATENCY;
-     else if (halStreamFlags & AUDIO_OUTPUT_FLAG_DEEP_BUFFER)
-         usecase = USECASE_AUDIO_PLAYBACK_DEEP_BUFFER;
-+    else if (halStreamFlags & AUDIO_OUTPUT_FLAG_SPATIALIZER)
-+        usecase = USECASE_AUDIO_PLAYBACK_DEEP_BUFFER;   // lihat GetPalStreamType
-     else if (halStreamFlags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ)
-         usecase = USECASE_AUDIO_PLAYBACK_MMAP;
-     else if (config_.channel_mask & AUDIO_CHANNEL_HAPTIC_ALL)
