@@ -7,3 +7,7 @@ vendor.display.override_doze_mode=1
 # Fingerprint
 persist.vendor.fingerprint.type=side
 persist.vendor.fingerprint.sensor_location=1080|1000|200|local:4630946545580055169
+
+# Audio spasial: utas efek Spatializer (Dolby) diberi uclamp.min 300 supaya tidak tertahan di
+# inti kecil/frekuensi rendah sesudah pindah inti (nilai saran AOSP, dibaca effect HAL 7.0)
+audio.spatializer.effect.util_clamp_min=300
