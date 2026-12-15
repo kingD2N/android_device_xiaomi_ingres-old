@@ -39,8 +39,10 @@
   <!-- PixelOS punya aplikasi DolbyAtmos sendiri yang bentrok dengan hardware/dolby
        (preinstalled-packages-platform-dolby.xml didefinisikan dua kali) -> lepas punya PixelOS -->
   <remove-project name="PixelOS-AOSP/android_packages_apps_DolbyAtmos" />
-  <!-- A17: Dolby sony-A17 (aturan sepolicy platform_app_36) + aplikasi LunarisDolby dari DolbyUI -->
-  <project path="hardware/dolby" name="Gurinbone/hardware_dolby" remote="gh" revision="sony-A17" />
+  <!-- A17: Dolby sony-A17-test (sony-A17 + blob efek API 33 satu set: libswdap/libdlbvol/libdlbpreg,
+       PregainHandler tidak macet saat aplikasi buka/tutup suara; bila Dolby bermasalah kembalikan
+       revision ke sony-A17) + aplikasi LunarisDolby dari DolbyUI -->
+  <project path="hardware/dolby" name="Gurinbone/hardware_dolby" remote="gh" revision="sony-A17-test" />
   <project path="packages/apps/DolbyUI" name="kingD2N/packages_apps_DolbyUI" remote="gh" revision="main" />
   <project path="vendor/JamesDSP" name="MillenniumOSS/android_vendor_JamesDSP" remote="gh" revision="sixteen" clone-depth="1" />
   <project path="vendor/xiaomi/miuicamera-ingres" name="Gurinbone/android_vendor_xiaomi_miuicamera-ingres" remote="gh" revision="lineage-23.2" clone-depth="1" />

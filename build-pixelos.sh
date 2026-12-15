@@ -42,6 +42,32 @@ CMD="${1:-all}"
 ok()   { echo -e "\033[1;32m[OK]\033[0m $*"; }
 info() { echo -e "\033[1;34m[..]\033[0m $*"; }
 err()  { echo -e "\033[1;31m[GAGAL]\033[0m $*" >&2; }
+# Awal skrip: zip di folder hasil yang lebih tua dari ini berasal dari build sebelumnya.
+HASIL_T0=$(date +%s)
+# Zip terbaru dari daftar "ls -t": jam file paling baru; kalau jamnya sama (zip tanggal lama
+# adalah hard link ke OTA yang sama, jadi ikut tertimpa build baru), ambil nama paling akhir
+# (tanggal terbaru). Tanpa ini zip build baru bisa diberi nama tanggal kemarin.
+newest_zip() {
+    local f t best="" bt=0
+    while IFS= read -r f; do
+        [ -f "$f" ] || continue
+        t=$(stat -c %Y "$f" 2>/dev/null) || continue
+        if [ "$t" -gt "$bt" ] || { [ "$t" -eq "$bt" ] && [[ "$f" > "$best" ]]; }; then
+            best=$f; bt=$t
+        fi
+    done
+    [ -n "$best" ] && echo "$best"
+    return 0
+}
+# Zip ROM build sebelumnya di folder hasil dibuang supaya tidak ikut diupload lagi.
+clean_old_hasil() {
+    local f
+    for f in "$HASIL_DIR"/*.zip "$HASIL_DIR"/*.sha256; do
+        [ -f "$f" ] || continue
+        [ "$(stat -c %Y "$f" 2>/dev/null || echo 0)" -lt "$HASIL_T0" ] && rm -f "$f"
+    done
+    return 0
+}
 
 # ---------------------------------------------------------------- status
 if [ "$CMD" = "status" ]; then
@@ -334,6 +360,7 @@ unpatch_per_app_refresh_rate() {
 
 unpatch_source() {
     unpatch_dax
+    unpatch_spatial_audio
     unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -562,6 +589,138 @@ fix_dax() {
     [ $n = 1 ] && info "Tambalan: Dolby Atmos memakai tuning speaker POCO F4 GT (surround lebar, DAX_STOCK=1 = bawaan)"
     return 0
 }
+# Audio spasial Dolby (Spatializer libswspatializer) tanpa kresek. Diuji di RROS 15/12/2026 dengan
+# termius/spasial.sh: periode HAL 40 ms, write terlambat 0, kresek hilang.
+# Penyebab kresek: HAL audio sm8450 (HIDL 7.0) tidak mengenal flag SPATIALIZER; libaudiohal
+# menggantinya dengan FAST|DEEP_BUFFER dan HAL memilih jalur low latency (4 ms). Saat aplikasi
+# membuka/menutup suara (mis. scroll Shopee), Dolby DAP tersendat sampai 26 ms -> output kekurangan
+# data -> kresek. Perbaikan: tambalan HAL (output spasial = deep buffer 40 ms x 2), lalu "spatial
+# output" + efek libswspatializer dipasang di konfigurasi audio sm8450-common. Hanya dipasang bila
+# tambalan HAL terpasang dan Dolby ROM ini punya libswspatializer. SPATIAL=0 = tanpa audio spasial.
+SPATIAL_PATCH="$SRC/device/xiaomi/ingres/patches/audio_primary_hal/0001-spatializer-deep-buffer.patch"
+SPATIAL_HAL_DIRS="hardware/qcom-caf/sm8450/audio/primary-hal vendor/qcom/opensource/audio-hal/primary-hal"
+SPATIAL_CFG_DIRS="device/xiaomi/sm8450-common/audio device/xiaomi/sm8450-common/configs/audio"
+SPATIAL_XMLS="audio_policy_configuration.xml audio_policy_configuration_a2dp_offload_disabled.xml audio_effects.xml"
+SPATIAL_MARK="Audio spasial Dolby (ingres)"
+unpatch_spatial_audio() {
+    local d f
+    for d in $SPATIAL_HAL_DIRS; do
+        grep -q 'IsSpatializerOutput' "$d/hal/AudioStream.cpp" 2>/dev/null \
+            && git -C "$d" checkout -q -- hal/AudioStream.cpp 2>/dev/null
+    done
+    for d in $SPATIAL_CFG_DIRS; do
+        for f in $SPATIAL_XMLS; do
+            grep -q "$SPATIAL_MARK" "$d/$f" 2>/dev/null && git -C "$d" checkout -q -- "$f" 2>/dev/null
+        done
+    done
+    return 0
+}
+fix_spatial_audio() {
+    local d hal="" cfg="" f files=()
+    if [ "${SPATIAL:-1}" = 0 ]; then
+        unpatch_spatial_audio
+        return 0
+    fi
+    for d in $SPATIAL_HAL_DIRS; do
+        [ -f "$d/hal/AudioStream.cpp" ] && { hal=$d; break; }
+    done
+    for d in $SPATIAL_CFG_DIRS; do
+        [ -f "$d/audio_effects.xml" ] && { cfg=$d; break; }
+    done
+    # HAL audio AIDL (mis. tree kernel 6.6) tidak punya hal/AudioStream.cpp/audio_effects.xml ini
+    [ -n "$hal" ] && [ -n "$cfg" ] && [ -f "$SPATIAL_PATCH" ] || return 0
+    if [ -z "$(find hardware/dolby vendor/xiaomi vendor/ingres -name libswspatializer.so 2>/dev/null | head -n 1)" ]; then
+        info "Audio spasial dilewati: Dolby ROM ini tidak membawa libswspatializer"
+        unpatch_spatial_audio
+        return 0
+    fi
+    if ! git -C "$hal" apply --check -R "$SPATIAL_PATCH" 2>/dev/null; then
+        grep -q 'IsSpatializerOutput' "$hal/hal/AudioStream.cpp" \
+            && git -C "$hal" checkout -q -- hal/AudioStream.cpp 2>/dev/null
+        if ! git -C "$hal" apply "$SPATIAL_PATCH" 2>/dev/null; then
+            err "Audio spasial tidak dipasang: tambalan HAL audio tidak cocok dengan $hal (tanpa itu suara kresek)"
+            unpatch_spatial_audio
+            return 0
+        fi
+    fi
+    for f in $SPATIAL_XMLS; do
+        [ -f "$cfg/$f" ] && files+=("$cfg/$f")
+    done
+    if python3 - "$SPATIAL_MARK" "${files[@]}" <<'PY'
+import re, sys
+
+MARK = sys.argv[1]
+SINKS = {"Speaker", "Wired Headset", "Wired Headphones", "USB Device Out", "USB Headset Out",
+         "BT A2DP Out", "BT A2DP Headphones", "BT A2DP Speaker"}
+
+
+def policy(path):
+    s = open(path).read()
+    if 'name="spatial output"' in s:
+        return
+    m = re.search(r'<module[^>]*name="primary".*?</module>', s, re.S)
+    if not m:
+        sys.exit(f"{path}: modul primary tidak ditemukan")
+    mod = m.group(0)
+    i = mod.find('</mixPorts>')
+    if i < 0:
+        sys.exit(f"{path}: </mixPorts> tidak ditemukan")
+    ls = mod.rfind('\n', 0, i) + 1
+    ind = re.match(r'[ \t]*', mod[ls:]).group(0) + '    '
+    mix = (f'{ind}<!-- {MARK}: HAL memakai deep buffer -->\n'
+           f'{ind}<mixPort name="spatial output" role="source" flags="AUDIO_OUTPUT_FLAG_SPATIALIZER">\n'
+           f'{ind}    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"\n'
+           f'{ind}             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>\n'
+           f'{ind}</mixPort>\n')
+    mod = mod[:ls] + mix + mod[ls:]
+    n = 0
+
+    def route(r):
+        nonlocal n
+        t = r.group(0)
+        sink = re.search(r'sink="([^"]*)"', t)
+        if not sink or sink.group(1) not in SINKS:
+            return t
+        n += 1
+        return re.sub(r'sources="', 'sources="spatial output,', t, count=1)
+
+    mod = re.sub(r'<route\s[^>]*?/>', route, mod, flags=re.S)
+    if n == 0:
+        sys.exit(f"{path}: rute speaker/headset tidak ditemukan")
+    open(path, 'w').write(s[:m.start()] + mod + s[m.end():])
+
+
+def effects(path):
+    s = open(path).read()
+    if 'libswspatializer' in s:
+        return
+    lib = re.search(r'^([ \t]*)</libraries>', s, re.M)
+    fx = re.search(r'^([ \t]*)</effects>', s, re.M)
+    if not lib or not fx:
+        sys.exit(f"{path}: </libraries> atau </effects> tidak ditemukan")
+    li, ei = lib.group(1) + '    ', fx.group(1) + '    '
+    s = (s[:lib.start()]
+         + f'{li}<!-- {MARK} -->\n{li}<library name="spatializer" path="libswspatializer.so"/>\n'
+         + s[lib.start():])
+    fx = re.search(r'^([ \t]*)</effects>', s, re.M)
+    s = (s[:fx.start()]
+         + f'{ei}<!-- {MARK} -->\n'
+         + f'{ei}<effect name="spatializer" library="spatializer" uuid="ccd4cf09-a79d-46c2-9aae-06a1698d6c8f"/>\n'
+         + s[fx.start():])
+    open(path, 'w').write(s)
+
+
+for p in sys.argv[2:]:
+    (effects if p.endswith('audio_effects.xml') else policy)(p)
+PY
+    then
+        info "Tambalan: Audio spasial Dolby tanpa kresek (HAL deep buffer 40 ms; SPATIAL=0 = tanpa)"
+    else
+        err "Audio spasial: konfigurasi audio sm8450-common tidak dikenali, dilewati"
+        unpatch_spatial_audio
+    fi
+    return 0
+}
 
 patch_source() {
     fix_dv_cfg
@@ -573,6 +732,7 @@ patch_source() {
     fix_package_installer
     fix_gboard
     fix_dax
+    fix_spatial_audio
 }
 
 # ------------------------------------------------------------------ sync
@@ -848,13 +1008,14 @@ build_rom() {
     fi
 
     local p="out/target/product/ingres" zip
-    zip=$(ls -t "$p"/PixelOS_*ingres*.zip 2>/dev/null | grep -v target_files | head -n 1)
+    zip=$(ls -t "$p"/PixelOS_*ingres*.zip 2>/dev/null | grep -v target_files | newest_zip)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
     # nama zip/img user dan userdebug bisa sama -> selain user diberi akhiran varian
     local sfx="" out img
     [ "$variant" = user ] || sfx="-$variant"
     out="$(basename "$zip")"
     case "$out" in *"$variant"*|*"${variant^^}"*) ;; *) out="${out%.zip}$sfx.zip" ;; esac
+    clean_old_hasil
     cp "$zip" "$HASIL_DIR/$out" || { err "Gagal menyalin zip ke $HASIL_DIR"; exit 1; }
     for img in boot dtbo vendor_boot recovery; do
         [ -f "$p/$img.img" ] && cp "$p/$img.img" "$HASIL_DIR/$img$sfx.img"
