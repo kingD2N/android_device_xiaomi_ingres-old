@@ -20,6 +20,7 @@
 #   GAPPS=both         build dua-duanya berurutan (GApps lalu vanilla)
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan hardware/dolby (default: tuning speaker ingres)
+#   SPATIAL=0          tanpa Audio spasial Dolby (default: nyala, jalur deep buffer anti kresek)
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
 #   GBOARD_STOCK=1     Gboard GMS biasa (default: Gboard ingres = Gboard Patches + setelan bawaan)
@@ -642,6 +643,7 @@ drop_game_dashboard() {
 unpatch_source() {
     unpatch_dv_cfg
     unpatch_dax
+    unpatch_spatial_audio
     unpatch_aod_fade
     unpatch_signing
     # frameworks/base: dibuka terbalik dari urutan pasang (0004, 0003, 0001, 0002)
@@ -793,9 +795,120 @@ fix_dax() {
         && info "Tambalan: Dolby Atmos memakai tuning speaker POCO F4 GT (surround lebar, DAX_STOCK=1 = bawaan)"
     return 0
 }
+# Audio spasial Dolby (Spatializer libswspatializer) tanpa kresek.
+# Penyebab kresek (diukur di HP 15/12/2026 dengan termius/spasial.sh): HAL audio sm8450 tidak
+# mengenal flag SPATIALIZER sehingga output spasial jatuh ke jalur low latency (4-5 ms x 2).
+# Tiap kali aplikasi membuka/menutup suara (mis. pratinjau video Shopee saat scroll), Dolby
+# membuat ulang Music Listener dan mengirim puluhan parameter ke DAP; pemrosesan DAP tersendat
+# sampai 26 ms -> output 4-10 ms kekurangan data -> kresek (jumlah "disc" timestamp = jumlah
+# buka/tutup suara). Perbaikan: HAL memakai jalur deep buffer (40 ms x 2) untuk output spasial,
+# lalu "spatial output" (flag SPATIALIZER saja, syarat AudioPolicy) + efek libswspatializer
+# dipasang di konfigurasi audio sm8450-common. Konfigurasi hanya dipasang bila tambalan HAL
+# terpasang (tanpa tambalan HAL = kresek lagi).
+AHAL_DIR=hardware/qcom-caf/sm8450/audio/primary-hal
+AHAL_SPATIAL_PATCH="$SRC/device/xiaomi/ingres/patches/audio_primary_hal/0001-spatializer-deep-buffer.patch"
+SPATIAL_AUDIO_DIR=device/xiaomi/sm8450-common/audio
+SPATIAL_XMLS="audio_policy_configuration.xml audio_policy_configuration_a2dp_offload_disabled.xml audio_effects.xml"
+unpatch_spatial_audio() {
+    local f
+    if [ -f "$AHAL_SPATIAL_PATCH" ] && git -C "$AHAL_DIR" apply --check -R "$AHAL_SPATIAL_PATCH" 2>/dev/null; then
+        git -C "$AHAL_DIR" apply -R "$AHAL_SPATIAL_PATCH" || true
+    fi
+    [ -d "$SPATIAL_AUDIO_DIR" ] || return 0
+    for f in $SPATIAL_XMLS; do
+        git -C "$SPATIAL_AUDIO_DIR" checkout -q -- "$f" 2>/dev/null || true
+    done
+    return 0
+}
+fix_spatial_audio() {
+    if [ "${SPATIAL:-1}" = 0 ]; then
+        unpatch_spatial_audio
+        return 0
+    fi
+    [ -f "$AHAL_DIR/hal/AudioStream.cpp" ] && [ -f "$SPATIAL_AUDIO_DIR/audio_effects.xml" ] || return 0
+    apply_tree_patch "$AHAL_DIR" "$AHAL_SPATIAL_PATCH" hal/AudioStream.cpp \
+        "HAL audio: output spasial memakai deep buffer 40 ms (anti kresek)"
+    if ! git -C "$AHAL_DIR" apply --check -R "$AHAL_SPATIAL_PATCH" 2>/dev/null; then
+        err "Audio spasial tidak dipasang: tambalan HAL audio tidak terpasang (tanpa itu suara kresek)"
+        unpatch_spatial_audio
+        return 0
+    fi
+    local f files=()
+    for f in $SPATIAL_XMLS; do
+        [ -f "$SPATIAL_AUDIO_DIR/$f" ] && files+=("$SPATIAL_AUDIO_DIR/$f")
+    done
+    if python3 - "${files[@]}" <<'PY'
+import re, sys
+
+SINKS = {"Speaker", "Wired Headset", "Wired Headphones", "USB Device Out", "USB Headset Out",
+         "BT A2DP Out", "BT A2DP Headphones", "BT A2DP Speaker"}
+MIX = ('                <!-- Audio spasial Dolby (build-rros.sh): HAL memakai deep buffer -->\n'
+       '                <mixPort name="spatial output" role="source" flags="AUDIO_OUTPUT_FLAG_SPATIALIZER">\n'
+       '                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"\n'
+       '                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>\n'
+       '                </mixPort>\n')
+
+
+def policy(path):
+    s = open(path).read()
+    if 'name="spatial output"' in s:
+        return
+    m = re.search(r'<module[^>]*name="primary".*?</module>', s, re.S)
+    if not m:
+        sys.exit(f"{path}: modul primary tidak ditemukan")
+    mod = m.group(0)
+    i = mod.find('</mixPorts>')
+    if i < 0:
+        sys.exit(f"{path}: </mixPorts> tidak ditemukan")
+    ls = mod.rfind('\n', 0, i) + 1
+    mod = mod[:ls] + MIX + mod[ls:]
+    n = 0
+
+    def route(r):
+        nonlocal n
+        t = r.group(0)
+        sink = re.search(r'sink="([^"]*)"', t)
+        if not sink or sink.group(1) not in SINKS:
+            return t
+        n += 1
+        return re.sub(r'sources="', 'sources="spatial output,', t, count=1)
+
+    mod = re.sub(r'<route\s[^>]*?/>', route, mod, flags=re.S)
+    if n == 0:
+        sys.exit(f"{path}: rute speaker/headset tidak ditemukan")
+    open(path, 'w').write(s[:m.start()] + mod + s[m.end():])
+
+
+def effects(path):
+    s = open(path).read()
+    if 'libswspatializer' in s:
+        return
+    if '</libraries>' not in s or '</effects>' not in s:
+        sys.exit(f"{path}: </libraries> atau </effects> tidak ditemukan")
+    s = s.replace('    </libraries>',
+                  '        <library name="spatializer" path="libswspatializer.so"/>\n    </libraries>', 1)
+    s = s.replace('    </effects>',
+                  '        <effect name="spatializer" library="spatializer" uuid="ccd4cf09-a79d-46c2-9aae-06a1698d6c8f"/>\n'
+                  '    </effects>', 1)
+    open(path, 'w').write(s)
+
+
+for p in sys.argv[1:]:
+    (effects if p.endswith('audio_effects.xml') else policy)(p)
+PY
+    then
+        info "Tambalan: Audio spasial Dolby nyala (speaker, headset, USB, Bluetooth; SPATIAL=0 = tanpa)"
+    else
+        err "Audio spasial: konfigurasi audio sm8450-common tidak dikenali, dilewati"
+        unpatch_spatial_audio
+    fi
+    return 0
+}
+
 patch_source() {
     fix_dv_cfg
     fix_dax
+    fix_spatial_audio
     fix_aod_fade
     fix_dolby_vision
     fix_gamekey
