@@ -1178,6 +1178,8 @@ do_build() {
         exit 1
     fi
     mkdir -p "$HASIL_DIR"
+    # zip ROM hasil build sebelumnya (tanggal lain) tidak ikut diupload lagi
+    rm -f "$HASIL_DIR"/ResurrectedRemix-*.zip "$HASIL_DIR"/ResurrectedRemix-*.zip.sha256
     for g in $gms_list; do
         build_variant "$g" "$jobs"
     done
@@ -1211,6 +1213,10 @@ build_variant() {
         m installclean >/dev/null 2>&1 || true
     fi
     echo "$gms" > .gms-ingres
+    # Zip RR build sebelumnya dibuang dulu. Zip itu hard link ke OTA yang sama, jadi ikut
+    # tertimpa dan jam filenya sama dengan zip baru -> "ls -t" bisa memilih nama tanggal lama.
+    rm -f out/target/product/ingres/ResurrectedRemix-*-ingres.zip \
+          out/target/product/ingres/ResurrectedRemix-*-ingres.zip.sha256sum
     m bacon -j"$jobs" 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
     echo "Durasi $name: $(( ($(date +%s) - vstart) / 60 )) menit"
@@ -1233,7 +1239,8 @@ build_variant() {
     fi
 
     local p="out/target/product/ingres" zip out
-    zip=$(ls -t "$p"/ResurrectedRemix-*-ingres.zip 2>/dev/null | head -n 1)
+    # nama berisi tanggal YYYYMMDD -> urut nama, ambil yang terakhir (tanggal build ini)
+    zip=$(ls "$p"/ResurrectedRemix-*-ingres.zip 2>/dev/null | sort | tail -n 1)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
     out="$(basename "$zip")"
     [ "$gms" = true ] && out="${out%.zip}-GApps.zip"
