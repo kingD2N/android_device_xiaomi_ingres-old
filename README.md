@@ -105,3 +105,26 @@ Matikan satu paket di `device.mk` sebelum baris addons, misal `INGRES_ADDONS_MIU
 | Game Dashboard Google (ikon stik di game) dibuang | dibuang | `GAME_DASHBOARD=1` |
 
 Tombol "Hapus semua" di Recents sudah bawaan Launcher3 RROS (Setelan Launcher > Recents).
+
+## Kernel Linux 6.6 (branch `rros-17.0-6.6`)
+
+Branch ini = device tree RROS + perubahan kernel 6.6 yang sama dengan EvoX 6.6 (`evox-cnb-6.6`,
+sudah jalan normal di HP). Dipakai otomatis oleh `build-rros.sh` saat `KERNEL66=1`
+(menu server: **rros66**); sync berikutnya tanpa `KERNEL66=1` kembali ke kernel 5.10.
+
+| Bagian | Repo | Branch |
+|---|---|---|
+| Device // common | kingD2N/Ingres_device_xiaomi_sm8450-common | lineage-24.0-6.6 |
+| Vendor // ingres | kingD2N/proprietary_vendor_xiaomi_ingres | lineage-24.0-6.6 |
+| Vendor // common | cupid-development/proprietary_vendor_xiaomi_sm8450-common | lineage-24.0-6.6 |
+| Kernel / devicetree / modul vendor (kleaf) | kingD2N/android_kernel_xiaomi_sm8450-6.6, -devicetrees, -modules-6.6 | lineage-24.0-6.6 |
+| HAL display, audio-ar, PAL 6.6 | Evolution-X/hardware_qcom_display, hardware_qcom_audio-ar, vendor_qcom_opensource_arpal-lx | cnb-caf-sm8450-6.6 |
+
+HAL display LineageOS belum menyalakan SnapAlloc untuk waipio; tanpa fork Evolution X itu
+SurfaceFlinger abort (bootloop), jadi tiga HAL di atas diganti lewat local manifest.
+
+Dolby memakai stack AIDL Evolution X
+([kingD2N/hardware_dolby](https://github.com/kingD2N/hardware_dolby/tree/cnb-aidl) branch `cnb-aidl`):
+Dolby Atmos, aplikasi Dolby berbasis Lunaris, Spatial Audio (mati bawaan, nyalakan manual di
+Setelan > Suara), dan Dolby Vision. Matikan Dolby dengan `INGRES_ADDONS_DOLBY := false`
+(di `device.mk` dan `BoardConfig.mk`), atau Dolby Vision saja dengan `INGRES_DOLBY_VISION := false`.
