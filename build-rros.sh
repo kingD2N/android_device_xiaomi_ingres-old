@@ -10,6 +10,7 @@
 #   bash build-rros.sh clean      # hapus hasil build lama (out/) lalu berhenti
 #   bash build-rros.sh bersih ~/aospa   # hapus source ROM lain / folder lama
 #   bash build-rros.sh reset-ingres     # hapus repo ingres/xiaomi lama lalu sync ulang
+#   bash build-rros.sh cek66      # cek commit source kernel 6.6 + fstab (tanpa build)
 #
 # Pengaturan (opsional, isi sebelum perintah, contoh: VARIANT=userdebug bash build-rros.sh):
 #   SRC=~/rros         folder source
@@ -30,7 +31,13 @@
 #   INSTALLER_BLUR=0   dialog pemasang aplikasi tanpa blur (default: blur)
 #   GOOGLE_INSTALLER=1 pemasang aplikasi Google (default: PackageInstaller tampilan Lunaris)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
-#   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
+#   KERNEL66=1         kernel Linux 6.6 kingD2N (kernel, devicetree, modul vendor; kleaf) dibuild
+#                      di dalam source ROM. Berlaku saat sync (perintah 1/4): device ingres branch
+#                      rros-17.0-6.6 (stack sama dengan EvoX 6.6 yang sudah jalan), common
+#                      lineage-24.0-6.6, kernel di kernel/platform/kernel-6.6 (+~15 GB). Zip diberi
+#                      akhiran -Kernel66-test. Sync berikutnya tanpa KERNEL66=1 kembali ke 5.10.
+#   GPU_DRIVER=1       kernel 6.6, PERCOBAAN: driver GPU Adreno V@0800.77 (bawaan V@0800.70)
+#   GOFILE=0          jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
 set -uo pipefail
@@ -46,6 +53,10 @@ SESSION="rros"
 LOG="$HOME/build.log"
 MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/rros-17.0/local_manifests/rros.xml"
 HASIL_DIR="$HOME/hasil-rros"
+# kernel 6.6 kingD2N (KERNEL66=1): local manifest dari branch rros-17.0-6.6
+MANIFEST66_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/rros-17.0-6.6/local_manifests/rros.xml"
+KERNEL66_PATH="kernel/platform/kernel-6.6"
+KERNEL66_DIR="$KERNEL66_PATH/vendor/xiaomi"
 SCRIPT="$(readlink -f "$0")"
 CMD="${1:-all}"
 
@@ -107,13 +118,13 @@ if [ "$CMD" = "bersih" ]; then
 fi
 
 # ------------------------------------------- selalu jalan di dalam byobu
-if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" != "reset-ingres" ]; then
+if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" != "reset-ingres" ] && [ "$CMD" != "cek66" ]; then
     command -v byobu >/dev/null || { err "byobu tidak ada di server"; exit 1; }
     if byobu ls 2>/dev/null | grep -q "^$SESSION"; then
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GLIMPSE='${GLIMPSE:-1}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' DAX_STOCK='${DAX_STOCK:-0}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GLIMPSE='${GLIMPSE:-1}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' DAX_STOCK='${DAX_STOCK:-0}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' SPATIAL='${SPATIAL:-1}' KERNEL66='${KERNEL66:-0}' GPU_DRIVER='${GPU_DRIVER:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -642,6 +653,8 @@ drop_game_dashboard() {
 
 unpatch_source() {
     unpatch_dv_cfg
+    unpatch_displayqos
+    unpatch_gpu_driver
     unpatch_dax
     unpatch_remote_buttons
     unpatch_spatial_audio
@@ -779,21 +792,30 @@ fix_dv_cfg() {
 # DAX3 hardware/dolby (virtual-bass-harmgains 4 nilai), profil Musik dan Dinamis dengan surround
 # lebih lebar (virtualizer mulai 328 Hz, surround-boost 96) dan kompresi ringan (volmax 56).
 # Diuji di HP 13/12/2026 tanpa error dms. DAX_STOCK=1 = tuning bawaan hardware/dolby.
-DAX_CFG=hardware/dolby/proprietary/vendor/etc/dolby/dax-default.xml
+# Kernel 6.6 (hardware/dolby cnb-aidl, DAX3 3.7.0.8 yang sama): file tuning ada di configs/
+# (sama dengan EvoX 6.6, diuji di HP 13-14/12/2026 tanpa error dms).
+DAX_FILES="hardware/dolby/proprietary/vendor/etc/dolby/dax-default.xml
+hardware/dolby/configs/dax-default.xml"
 DAX_INGRES="$SRC/device/xiaomi/ingres/configs/dolby/dax-default.xml"
 unpatch_dax() {
+    local f
     [ -d hardware/dolby/.git ] || [ -f hardware/dolby/.git ] || return 0
-    git -C hardware/dolby checkout -q -- proprietary/vendor/etc/dolby/dax-default.xml 2>/dev/null
+    while IFS= read -r f; do
+        [ -f "$f" ] && git -C hardware/dolby checkout -q -- "${f#hardware/dolby/}" 2>/dev/null
+    done <<<"$DAX_FILES"
     return 0
 }
 fix_dax() {
-    [ -f "$DAX_CFG" ] && [ -f "$DAX_INGRES" ] || return 0
+    local f n=0
+    [ -f "$DAX_INGRES" ] || return 0
     if [ "${DAX_STOCK:-0}" = 1 ]; then
         unpatch_dax
         return 0
     fi
-    cp -f "$DAX_INGRES" "$DAX_CFG" \
-        && info "Tambalan: Dolby Atmos memakai tuning speaker POCO F4 GT (surround lebar, DAX_STOCK=1 = bawaan)"
+    while IFS= read -r f; do
+        [ -f "$f" ] && cp -f "$DAX_INGRES" "$f" && n=$((n + 1))
+    done <<<"$DAX_FILES"
+    [ "$n" -gt 0 ] && info "Tambalan: Dolby Atmos memakai tuning speaker POCO F4 GT (surround lebar, DAX_STOCK=1 = bawaan)"
     return 0
 }
 # hardware/xiaomi LineageOS (16/12/2026): XiaomiRemoteButtons (tombol remote TV Xiaomi, tidak dipakai
@@ -848,6 +870,13 @@ unpatch_spatial_audio() {
 }
 fix_spatial_audio() {
     if [ "${SPATIAL:-1}" = 0 ]; then
+        unpatch_spatial_audio
+        return 0
+    fi
+    # Kernel 6.6: HAL audio AIDL (sm8450-6.6, fork EvoX sudah membuka spatial output sebagai deep
+    # buffer) + Dolby AIDL cnb-aidl (spasial mati bawaan, nyalakan di Setelan > Suara).
+    # Tambalan HIDL 5.10 ini tidak dipakai.
+    if kernel66_synced; then
         unpatch_spatial_audio
         return 0
     fi
@@ -936,8 +965,280 @@ PY
     return 0
 }
 
+# ------------------------------------------------------------- kernel 6.6
+# Kernel Linux 6.6 kingD2N (KERNEL66=1): stack sama dengan EvoX 6.6 (sudah jalan normal di HP).
+# Source RROS dipakai bersama: sync dengan KERNEL66=1 pindah ke 6.6, sync biasa kembali ke 5.10.
+# source sekarang kernel 6.6 kingD2N? (dari local manifest sync terakhir)
+kernel66_synced() {
+    grep -q "path=\"$KERNEL66_DIR/sm8450-kernel\"" "$SRC/.repo/local_manifests/rros.xml" 2>/dev/null
+}
+# Nama proyek manifest khusus kernel 6.6 (snippets/kernel-6.6.xml + kernel vendor + vendor common
+# cupid + fork HAL EvoX). Objek git-nya hanya dihapus saat kembali ke 5.10 dan kalau tidak dipakai
+# manifest sekarang (beberapa nama, mis. prebuilts AOSP, juga dipakai ROM).
+K66_NAMES="kernel/build platform/build/bazel_common_rules kernel/common kernel/tests kernel/configs
+ kernel/common-modules/wonder kernel/common-modules/trusty platform/external/virtio-media
+ kernel/common-modules/virtual-device platform/prebuilts/clang/host/linux-x86
+ platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 platform/prebuilts/build-tools
+ platform/prebuilts/clang-tools kernel/prebuilts/build-tools platform/prebuilts/rust
+ platform/system/tools/mkbootimg platform/prebuilts/jdk/jdk11 toolchain/prebuilts/ndk/r26
+ platform/external/libcap-ng platform/external/libcap platform/external/bazel-skylib
+ platform/external/bazelbuild-bazel-central-registry platform/external/bazelbuild-platforms
+ platform/external/bazelbuild-apple_support platform/external/bazelbuild-rules_cc
+ platform/external/bazelbuild-rules_java platform/external/bazelbuild-rules_license
+ platform/external/bazelbuild-rules_pkg platform/external/bazelbuild-rules_python
+ platform/external/python/absl-py platform/external/lz4 platform/external/pigz
+ platform/external/toybox platform/external/zlib platform/external/zopfli
+ android_kernel_xiaomi_sm8450-6.6 android_kernel_xiaomi_sm8450-modules-6.6
+ cupid-development/android_kernel_xiaomi_sm8450-build-6.6 cupid-development/proprietary_vendor_xiaomi_sm8450-common
+ Evolution-X/hardware_qcom_display Evolution-X/hardware_qcom_audio-ar Evolution-X/vendor_qcom_opensource_arpal-lx"
+# dipanggil dari do_sync, setelah local manifest terpasang: kernel 6.6 (+~15 GB) dihapus kalau
+# sync ini kembali ke 5.10
+clean_kernel66() {
+    local used name f gone=""
+    [ -d "$SRC/.repo" ] || return 0
+    [ "${KERNEL66:-0}" = 1 ] && return 0
+    if [ -e "$SRC/$KERNEL66_PATH" ] || [ -e "$SRC/.repo/projects/$KERNEL66_PATH" ]; then
+        info "Menghapus sisa kernel 6.6: $KERNEL66_PATH (berikut output bazel)"
+        rm -rf "${SRC:?}/$KERNEL66_PATH" "${SRC:?}/.repo/projects/$KERNEL66_PATH"
+        gone=1
+    fi
+    rmdir "$SRC/kernel/platform" "$SRC/.repo/projects/kernel/platform" 2>/dev/null
+    # tanpa daftar proyek manifest sekarang, objek git dibiarkan (aman)
+    used=$(cd "$SRC" && repo list -n -a -g all 2>/dev/null) || used=""
+    if [ -n "$used" ]; then
+        for name in $K66_NAMES; do
+            [ -d "$SRC/.repo/project-objects/$name.git" ] || continue
+            grep -qxF "$name" <<<"$used" && continue
+            rm -rf "${SRC:?}/.repo/project-objects/$name.git"
+            gone=1
+        done
+    fi
+    for f in "$HASIL_DIR"/*Kernel66*; do
+        [ -e "$f" ] || continue
+        rm -f "$f"
+        gone=1
+    done
+    [ -n "$gone" ] && ok "Sisa kernel 6.6 dibersihkan. Ruang disk kosong: $(df -h --output=avail "$HOME" | tail -n 1 | tr -d ' ')"
+    return 0
+}
+# gitdir proyek yang objek git-nya sudah hilang (mis. vendor/xiaomi/sm8450-common: objek
+# cupid-development dihapus clean_kernel66 saat kembali ke 5.10, tapi gitdir di path yang
+# sama masih menunjuk ke sana). repo --force-sync melewatkan symlink putus, jadi sync gagal
+# terus dengan "not a git repository". Hapus gitdir + checkout-nya, repo membuat ulang.
+fix_broken_gitdirs() {
+    local l g rel
+    [ -d "$SRC/.repo/projects" ] || return 0
+    while IFS= read -r l; do
+        [ -e "$l" ] && continue
+        g="${l%/objects}"
+        rel="${g#"$SRC/.repo/projects/"}"; rel="${rel%.git}"
+        case "$rel" in ""|/*|*..*) continue ;; esac
+        info "Gitdir rusak (objek git hilang), dibuat ulang saat sync: $rel"
+        rm -rf "${SRC:?}/$rel" "${SRC:?}/.repo/projects/$rel.git"
+    done < <(find "$SRC/.repo/projects" -name objects -type l 2>/dev/null)
+    return 0
+}
+# Proyek yang berganti repo asal antara 5.10 dan 6.6 harus ter-checkout tepat di revisi
+# manifest. Kalau sync-nya gagal, isinya masih versi kernel lain: jangan build.
+cek_checkout() {
+    local p h m bad="" paths="vendor/xiaomi/sm8450-common hardware/dolby"
+    # HAL sm8450-6.6 (LineageOS di 5.10 <-> fork EvoX di 6.6) hanya dibuild di kernel 6.6
+    kernel66_synced && paths="$paths hardware/qcom-caf/sm8450-6.6/display/hal hardware/qcom-caf/sm8450-6.6/audio/primary-hal hardware/qcom-caf/sm8450-6.6/audio/pal"
+    for p in $paths; do
+        [ -e "$SRC/$p/.git" ] || continue
+        h=$(git -C "$SRC/$p" rev-parse -q --verify HEAD 2>/dev/null) || h=""
+        m=$(git -C "$SRC/$p" rev-parse -q --verify "refs/remotes/m/$ROM_BRANCH" 2>/dev/null) || m=""
+        if [ -z "$h" ] || [ "$h" != "$m" ]; then bad="$bad $p"; fi
+    done
+    [ -z "$bad" ] && return 0
+    err "Checkout belum sesuai manifest (sisa sync gagal):$bad"
+    echo "   Sync ulang dulu: bash $SCRIPT sync" >&2
+    return 1
+}
+# Daftar commit source kernel 6.6 + cek perbaikan penting (hanya membaca).
+# Tiap baris: path di source ; repo GitHub ; branch ; label
+SRC66_REPOS=(
+    "$KERNEL66_DIR/sm8450-kernel;kingD2N/android_kernel_xiaomi_sm8450-6.6;lineage-24.0-6.6;kernel"
+    "$KERNEL66_DIR/sm8450-devicetrees;kingD2N/android_kernel_xiaomi_sm8450-devicetrees;lineage-24.0-6.6;devicetree"
+    "$KERNEL66_DIR/sm8450-modules;kingD2N/android_kernel_xiaomi_sm8450-modules-6.6;lineage-24.0-6.6;modul vendor"
+    "device/xiaomi/sm8450-common;kingD2N/Ingres_device_xiaomi_sm8450-common;lineage-24.0-6.6;sm8450-common"
+    "device/xiaomi/ingres;kingD2N/android_device_xiaomi_ingres-old;rros-17.0-6.6;device ingres"
+    "vendor/xiaomi/ingres;kingD2N/proprietary_vendor_xiaomi_ingres;lineage-24.0-6.6;vendor ingres"
+)
+cek_source66() {
+    kernel66_synced || return 0
+    local e path repo br label loc rem subj lama=0 bad=0 snap
+    echo
+    info "Source kernel 6.6 (commit di server vs GitHub):"
+    for e in "${SRC66_REPOS[@]}"; do
+        IFS=';' read -r path repo br label <<<"$e"
+        loc=$(git -C "$SRC/$path" rev-parse HEAD 2>/dev/null)
+        subj=$(git -C "$SRC/$path" log -1 --format='%s' 2>/dev/null | cut -c1-48)
+        rem=$(timeout 20 git ls-remote "https://github.com/$repo" "refs/heads/$br" 2>/dev/null | cut -c1-40)
+        if [ -z "$loc" ]; then
+            printf '  \033[1;31m%-14s belum ada\033[0m\n' "$label"; lama=1
+        elif [ -z "$rem" ]; then
+            printf '  %-14s %s  %s  [GitHub tidak terbaca]\n' "$label" "${loc:0:9}" "$subj"
+        elif [ "$loc" = "$rem" ]; then
+            printf '  %-14s %s  %s  \033[1;32m[terbaru]\033[0m\n' "$label" "${loc:0:9}" "$subj"
+        else
+            printf '  %-14s %s  %s  \033[1;33m[LAMA, GitHub: %s]\033[0m\n' "$label" "${loc:0:9}" "$subj" "${rem:0:9}"; lama=1
+        fi
+    done
+    # perbaikan bootloop 6 Des 2026: fstab tanpa enkripsi harus sama dengan fstab 6.6
+    local fs="$SRC/device/xiaomi/sm8450-common/rootdir/etc/fstab_decrypt.qcom"
+    if [ "${DECRYPT:-1}" != 0 ] && [ -f "$fs" ]; then
+        if grep -q '^system_dlkm' "$fs" && grep -q 'by-name/vbmeta ' "$fs"; then
+            ok "fstab tanpa enkripsi sudah versi 6.6 (system_dlkm + vbmeta)"
+        else
+            err "fstab_decrypt.qcom masih versi lama -> ROM akan bootloop. Jalankan sync dulu"; lama=1; bad=1
+        fi
+    fi
+    # anti bootloop: HAL display 6.6 harus fork EvoX yang menyalakan SnapAlloc untuk waipio
+    # (tanpa itu SurfaceFlinger abort saat impor tekstur)
+    snap="$SRC/hardware/qcom-caf/sm8450-6.6/display/hal/init/init.qti.display_boot.sh"
+    if [ -f "$snap" ]; then
+        if grep -q 'vendor.gralloc.enable_snapalloc 1' "$snap"; then
+            ok "HAL display 6.6 menyalakan SnapAlloc (fork Evolution X)"
+        else
+            err "HAL display 6.6 belum menyalakan SnapAlloc -> ROM akan bootloop. Jalankan sync dulu"; lama=1; bad=1
+        fi
+    fi
+    [ "$lama" = 0 ] || info "Ada source yang belum terbaru: pilih 1) sync + build atau 4) sync saja"
+    echo
+    return "$bad"
+}
+
+# Kernel 6.6: libdisplayqos.so (blob HAL parrot 6.6 dari vendor sm8450-common cupid-development)
+# sudah ditambal pengelolanya supaya QOSParserImpl::DetermineXML hanya mengenal DPU 0x80050000
+# (cape/SM8475) untuk DPU8__.xml. Ingres = waipio (SM8450) = DPU 0x80010000, jadi XML tidak
+# dimuat: SDM menolak semua lapisan ("QoS validation failed", clock tak terhingga) dan seluruh
+# komposisi jatuh ke GPU (patah-patah, blur berat). Ganti 1 instruksi di 0x14218:
+# mov w8,#0x80050000 (a8 00 b0 52) -> mov w8,#0x80010000 (28 00 b0 52).
+# Diuji di HP 10 Des 2026 (fps66n): semua lapisan DEVICE, "QoS validation failed" 0.
+# Hanya untuk blob dengan sha1 yang cocok; blob lain (kernel 5.10 / versi baru) dilewati.
+DQOS_LIB=vendor/xiaomi/sm8450-common/proprietary/vendor/lib64/libdisplayqos.so
+unpatch_displayqos() {
+    [ -f "$DQOS_LIB" ] || return 0
+    git -C vendor/xiaomi/sm8450-common checkout -q -- proprietary/vendor/lib64/libdisplayqos.so 2>/dev/null
+    return 0
+}
+fix_displayqos() {
+    kernel66_synced || return 0
+    [ -f "$DQOS_LIB" ] || return 0
+    local r=0
+    python3 - "$DQOS_LIB" <<'PY' || r=$?
+import hashlib, sys
+p = sys.argv[1]
+d = bytearray(open(p, 'rb').read())
+sha = hashlib.sha1(d).hexdigest()
+OFF, ASLI, BARU = 0x14218, bytes.fromhex('a800b052'), bytes.fromhex('2800b052')
+if sha == 'cc1ad235f3f900c4a07d51f8f1e360ad668cec5e':
+    sys.exit(3)                          # sudah ditambal
+if sha != 'f343cea67a30e7417e26d6e7048ca5bcf1c0e839' or d[OFF:OFF + 4] != ASLI:
+    sys.exit(2)                          # blob lain, jangan disentuh
+d[OFF:OFF + 4] = BARU
+open(p, 'wb').write(d)
+PY
+    case $r in
+        0|3) info "Tambalan: libdisplayqos mengenal DPU waipio 0x80010000 (komposisi hardware layar aktif)" ;;
+        2) info "libdisplayqos bukan blob parrot 6.6 yang dikenal, tambalan DPU dilewati" ;;
+        *) err "Tambalan libdisplayqos gagal (kode $r)" ;;
+    esac
+    return 0
+}
+# Kernel 6.6: driver GPU bawaan = V@0800.70 dari vendor common 6.6 (cupid-development).
+# V@0800.77 (Qualcomm, 11-06-2026, dari OnePlus 13 SM8750 kernel 6.6) lolos modul uji 10/12/2026
+# tetapi tidak stabil di ROM, jadi dicabut 11/12/2026 dan hanya dipasang dengan GPU_DRIVER=1
+# (percobaan). Satu keluarga (LA.VENDOR.15.4): nama, soname dan NEEDED ke-17 library sama
+# persis, firmware GPU (a730_sqe.fw, gmu) tidak diubah. Blob dari TheMuppets (commit dipatok),
+# wajib cocok sha256, disimpan di cache. Tanpa GPU_DRIVER=1 blob vendor dikembalikan ke asli
+# (git checkout), juga kalau source server masih berisi V@0800.77 dari build sebelumnya.
+# Catatan: V@0842.53 (SM8850, LA.VENDOR.16.2 kernel 6.12) TIDAK cocok dengan KGSL 6.6:
+# SurfaceFlinger abort "no suitable EGLConfig found" -> bootloop.
+GPU_RAW="https://raw.githubusercontent.com/TheMuppets/proprietary_vendor_oneplus_sm8750-common/7f907ffcc2832d029e0b8430431b7c421732ddcc/proprietary/vendor/lib64"
+GPU_CACHE="$HOME/.cache/ingres-gpu-0800.77"
+GPU_DIR=vendor/xiaomi/sm8450-common/proprietary/vendor/lib64
+GPU_ASLI=f328fce5461ab21d0007f0d6abfc27fa0380c8e654ca52cf856435afa9f6dc2e   # libGLESv2_adreno V@0800.70
+GPU_LIBS="24f504f68f4a74e60d77e51fdb24871ccbd9bdc149c9660a60e121153c076974 egl/libEGL_adreno.so
+281e53fda67dfb040dd346db369612ba90240096cc4a1dc09c7638dc07f8aeaa egl/libGLESv1_CM_adreno.so
+42284e043ca788caa1e636db6b09e58cc30a1a34c64d0ae540b8a3b3fc5e19a6 egl/libGLESv2_adreno.so
+f61f96435551277e59722a8c1d82f95a78417b80a6af6dfe5b695627d3073d08 egl/libVkLayer_ADRENO_qprofiler.so
+2387f717bf65de8b54a676daf9ca1f191e81d89c051f4f38e8cf52c71af92af9 egl/libq3dtools_adreno.so
+7e926b7fc5c872ddff9924181ca70b98ff65bdff6292bf03245f1fa911428d6d egl/libq3dtools_esx.so
+6e05f86680f5b695e425d1b1c967e33c635f2866443f5d3b241c4303ae03ad32 hw/vulkan.adreno.so
+ce625a275a8a5a0300401d69d8e406f626913ff9a10bb857fa1879f08bf77326 libCB.so
+cd35cf1ecbfb2053e45566421aa605f819b69ceb5264706ed4feb15bed0942f9 libOpenCL.so
+7571bd91b0bb8cad06ce50873865c4161778aa0bf3d2af159a9098a5aa7497ac libOpenCL_adreno.so
+45a2a845b5d247ce412a2244b47fbc8106cde92ce5c4809a1821ad50a5e61abb libadreno_app_profiles.so
+e891e974c218a73884298216be63c36a988f284356db62e0300554d954ee46c0 libadreno_compiler_cl.so
+470d8eb583288c4e3d75e763f29e84666fc6962294ab76cf419ecaa216743121 libadreno_utils.so
+8b3f67904a4ebe21aaa5a854cc675756fc54ebe32ec667ca08d711dafafdd4a0 libgpudataproducer.so
+7333c3fb17f04130a18ca5991616cf525ac1c0934e8c5b9781a0500b012059c2 libgsl.so
+2667ea06f9e73b07275ab8ccadefdbae5ef0314421d9fbd845f3fb2a4ca07656 libllvm-glnext.so
+147fa90b370fdd12ab66ce8ca71442f63304253bc785d2037fbf3c58cbe57208 libllvm-qcom.so"
+unpatch_gpu_driver() {
+    [ -d "$GPU_DIR" ] || return 0
+    local h p
+    while read -r h p; do
+        [ -n "$p" ] && git -C vendor/xiaomi/sm8450-common checkout -q -- "proprietary/vendor/lib64/$p" 2>/dev/null
+    done <<<"$GPU_LIBS"
+    return 0
+}
+fix_gpu_driver() {
+    kernel66_synced || return 0
+    [ -f "$GPU_DIR/egl/libGLESv2_adreno.so" ] || return 0
+    if [ "${GPU_DRIVER:-0}" != 1 ]; then
+        unpatch_gpu_driver
+        if [ "$(sha256sum "$GPU_DIR/egl/libGLESv2_adreno.so" | awk '{print $1}')" = "$GPU_ASLI" ]; then
+            info "Driver GPU: bawaan vendor V@0800.70 (V@0800.77 dicabut, uji lagi: GPU_DRIVER=1)"
+        else
+            err "Driver GPU vendor belum kembali ke V@0800.70 (sha256 beda): cek $GPU_DIR"
+        fi
+        return 0
+    fi
+    local h p f cur ok=1 baru
+    baru=$(awk '$2 == "egl/libGLESv2_adreno.so" {print $1}' <<<"$GPU_LIBS")
+    cur=$(sha256sum "$GPU_DIR/egl/libGLESv2_adreno.so" | awk '{print $1}')
+    if [ "$cur" = "$baru" ]; then
+        info "PERCOBAAN (GPU_DRIVER=1): driver GPU Adreno V@0800.77 menggantikan V@0800.70"
+        return 0
+    fi
+    if [ "$cur" != "$GPU_ASLI" ]; then
+        info "Driver GPU vendor bukan V@0800.70 yang dikenal, penggantian ke V@0800.77 dilewati"
+        return 0
+    fi
+    # unduh + cek semua dulu; file vendor baru ditimpa kalau ke-17 library lengkap dan cocok
+    while read -r h p; do
+        [ -n "$p" ] || continue
+        f="$GPU_CACHE/$p"
+        mkdir -p "${f%/*}"
+        [ "$(sha256sum "$f" 2>/dev/null | awk '{print $1}')" = "$h" ] && continue
+        if ! curl -fsSL --retry 3 -o "$f.part" "$GPU_RAW/$p" \
+            || [ "$(sha256sum "$f.part" | awk '{print $1}')" != "$h" ]; then
+            rm -f "$f.part"; ok=0; break
+        fi
+        mv -f "$f.part" "$f"
+    done <<<"$GPU_LIBS"
+    if [ "$ok" != 1 ]; then
+        err "Driver GPU V@0800.77 gagal diunduh atau sha256 tidak cocok: ROM memakai driver bawaan V@0800.70"
+        return 0
+    fi
+    while read -r h p; do
+        [ -n "$p" ] && cp -f "$GPU_CACHE/$p" "$GPU_DIR/$p"
+    done <<<"$GPU_LIBS"
+    if [ "$(sha256sum "$GPU_DIR/egl/libGLESv2_adreno.so" | awk '{print $1}')" != "$baru" ]; then
+        unpatch_gpu_driver
+        err "Pemasangan driver GPU V@0800.77 gagal: dikembalikan ke bawaan V@0800.70"
+        return 0
+    fi
+    info "PERCOBAAN (GPU_DRIVER=1): driver GPU Adreno V@0800.77 menggantikan V@0800.70"
+}
+
 patch_source() {
     fix_dv_cfg
+    fix_displayqos
+    fix_gpu_driver
     fix_dax
     fix_remote_buttons
     fix_spatial_audio
@@ -998,7 +1299,14 @@ do_sync() {
         case "$(basename "$f")" in rros.xml) continue ;; esac
         [ -e "$f" ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
-    curl -fsSL -o .repo/local_manifests/rros.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
+    if [ "${KERNEL66:-0}" = 1 ]; then
+        check_disk 60
+        curl -fsSL -o .repo/local_manifests/rros.xml "$MANIFEST66_URL?$(date +%s)" || { err "Gagal unduh local manifest kernel 6.6"; exit 1; }
+        kernel66_synced || { err "Local manifest kernel 6.6 tidak valid"; exit 1; }
+        info "Kernel Linux 6.6 kingD2N di $KERNEL66_PATH (stack sama dengan EvoX 6.6)"
+    else
+        curl -fsSL -o .repo/local_manifests/rros.xml "$MANIFEST_URL?$(date +%s)" || { err "Gagal unduh local manifest"; exit 1; }
+    fi
     if want_gms; then
         info "GApps: vendor/gms bawaan manifest RROS ikut di-sync"
     fi
@@ -1013,6 +1321,8 @@ do_sync() {
     }
 
     unpatch_source
+    clean_kernel66
+    fix_broken_gitdirs
     local n rc synced=0 cfail d slog="$HOME/sync-rros.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
@@ -1051,18 +1361,31 @@ do_sync() {
         exit 1
     fi
 
+    cek_checkout || exit 1
+
     # pastikan bagian penting ingres benar-benar lengkap
+    local kcheck="kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config" kproj="kernel/xiaomi/sm8450"
+    if [ "${KERNEL66:-0}" = 1 ]; then
+        kcheck="$KERNEL66_DIR/sm8450-kernel/waipio.bzl"
+        kproj="$KERNEL66_DIR/sm8450-kernel $KERNEL66_DIR/sm8450-devicetrees $KERNEL66_DIR/sm8450-modules $KERNEL66_DIR/sm8450-build"
+    fi
     if ! [ -f vendor/xiaomi/ingres/ingres-vendor.mk ] \
         || ! [ -f device/xiaomi/sm8450-common/common.mk ] \
-        || ! [ -f kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config ]; then
+        || ! [ -f "$kcheck" ]; then
         restore_leftovers
         info "Mengulang sync repo ingres yang belum lengkap"
-        repo sync -c -j1 --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres kernel/xiaomi/sm8450 || true
+        # shellcheck disable=SC2086
+        repo sync -c -j1 --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres $kproj || true
+    fi
+    if [ "${KERNEL66:-0}" = 1 ] && ! [ -x "$KERNEL66_PATH/tools/bazel" ]; then
+        err "Kernel 6.6 belum lengkap ($KERNEL66_PATH/tools/bazel tidak ada). Ulangi: KERNEL66=1 bash $SCRIPT sync"
+        exit 1
     fi
     restore_leftovers
     move_leftovers
     patch_source
     verify_launcher_overlay || err "Periksa launcher/vendor_gms sebelum build"
+    cek_source66 || { err "Sync selesai tapi source kernel 6.6 belum aman (lihat di atas), build dihentikan. Ulangi sync"; exit 1; }
     ok "Source siap di $SRC"
 }
 
@@ -1071,6 +1394,20 @@ do_sync() {
 # lengkap, hapus supaya dibuat ulang dari kernel yang sekarang.
 fix_kernel_headers() {
     local g=out/soong/.intermediates/vendor/rr/build/soong/generated_kernel_includes
+    local stamp=out/.ingres-kernel-headers want
+    # Header kernel dibuat soong sekali dan tidak ikut berubah kalau source kernel berubah
+    # (juga saat pindah 5.10 <-> 6.6): buat ulang kalau versi source beda.
+    if kernel66_synced; then
+        want="6.6 $(git -C "$KERNEL66_DIR/sm8450-kernel" rev-parse HEAD 2>/dev/null) $(git -C "$KERNEL66_DIR/sm8450-modules" rev-parse HEAD 2>/dev/null)"
+    else
+        want="5.10 $(git -C kernel/xiaomi/sm8450 rev-parse HEAD 2>/dev/null)"
+    fi
+    if [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
+        [ -d "$g" ] && info "Header kernel dibuat ulang (source kernel berubah)"
+        rm -rf "$g"
+        mkdir -p out && echo "$want" > "$stamp"
+        return 0
+    fi
     [ -d "$g" ] || return 0
     if [ -z "$(find "$g" -path '*usr/include/display/drm/sde_drm.h' -print -quit 2>/dev/null)" ] \
         || [ -z "$(find "$g" -path '*usr/include/audio/linux/msm_audio.h' -print -quit 2>/dev/null)" ]; then
@@ -1185,6 +1522,26 @@ do_build() {
     local start rc
     start=$(date +%s)
     info "ROM: $ROM_NAME"
+    local ksub
+    if [ "${KERNEL66:-0}" = 1 ] && ! kernel66_synced; then
+        err "KERNEL66=1 tapi source belum kernel 6.6. Sync dulu (perintah 1 atau 4) dengan KERNEL66=1"
+        exit 1
+    fi
+    if kernel66_synced; then
+        K66_TAG="-Kernel66-test"
+        ksub=$(sed -n 's/^SUBLEVEL = //p' "$KERNEL66_DIR/sm8450-kernel/Makefile" 2>/dev/null)
+        info "Kernel: Linux 6.6.$ksub kingD2N ($(git -C "$KERNEL66_DIR/sm8450-kernel" log -1 --format='%h' 2>/dev/null)), hasil diberi akhiran $K66_TAG"
+        # "build saja": source tidak baru di-sync, jadi dicek di sini (sync + build sudah dicek do_sync)
+        if [ "$CMD" = build ]; then
+            cek_checkout || exit 1
+            if ! cek_source66; then err "Build dihentikan supaya tidak membuang waktu (ulangi sync dengan KERNEL66=1)"; exit 1; fi
+        fi
+        [ "${KERNEL66:-0}" = 1 ] || info "Source masih kernel 6.6 dari sync sebelumnya; kembali ke 5.10: sync (perintah 4) tanpa KERNEL66=1"
+    else
+        K66_TAG=""
+        ksub=$(sed -n 's/^SUBLEVEL = //p' kernel/xiaomi/sm8450/Makefile 2>/dev/null)
+        info "Kernel: Linux 5.10.$ksub ($(git -C kernel/xiaomi/sm8450 log -1 --format='%h' 2>/dev/null))"
+    fi
     # shellcheck disable=SC1091
     source build/envsetup.sh >/dev/null
     local gms_list g
@@ -1263,7 +1620,7 @@ build_variant() {
     # nama berisi tanggal YYYYMMDD -> urut nama, ambil yang terakhir (tanggal build ini)
     zip=$(ls "$p"/ResurrectedRemix-*-ingres.zip 2>/dev/null | sort | tail -n 1)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
-    out="$(basename "$zip")"
+    out="$(basename "${zip%.zip}")${K66_TAG:-}.zip"
     [ "$gms" = true ] && out="${out%.zip}-GApps.zip"
     cp "$zip" "$HASIL_DIR/$out"
     cp $p/boot.img $p/dtbo.img $p/vendor_boot.img $p/recovery.img "$HASIL_DIR"/ 2>/dev/null
@@ -1338,11 +1695,16 @@ case "$CMD" in
     sync)  check_tools; do_sync ;;
     build) check_tools; do_build ;;
     upload) do_upload ;;
+    cek66)
+        kernel66_synced || { info "Source RROS di $SRC belum kernel 6.6 (pilih RROS + kernel 6.6 -> sync)"; exit 0; }
+        cek_source66 ;;
     reset-ingres)
         cd "$SRC" 2>/dev/null || { err "Folder $SRC tidak ada"; exit 1; }
         for d in device/xiaomi/ingres device/xiaomi/sm8450-common hardware/xiaomi \
                  vendor/xiaomi/ingres vendor/xiaomi/sm8450-common \
-                 kernel/xiaomi/sm8450 kernel/xiaomi/sm8450-modules kernel/xiaomi/sm8450-devicetrees; do
+                 kernel/xiaomi/sm8450 kernel/xiaomi/sm8450-modules kernel/xiaomi/sm8450-devicetrees \
+                 "$KERNEL66_DIR/sm8450-kernel" "$KERNEL66_DIR/sm8450-devicetrees" "$KERNEL66_DIR/sm8450-modules"; do
+            [ -e "$SRC/$d" ] || [ -e "$SRC/.repo/projects/$d.git" ] || continue
             info "Menghapus $d"
             rm -rf "${SRC:?}/$d" "${SRC:?}/.repo/projects/$d.git"
         done
@@ -1353,5 +1715,5 @@ case "$CMD" in
         rm -rf "${SRC:?}/out" "$HASIL_DIR"
         ok "Bersih. Ruang disk kosong: $(df -h --output=avail "$HOME" | tail -n 1)"
         ;;
-    *) err "Perintah tidak dikenal: $CMD (pakai: all | sync | build | upload | clean | status | bersih | reset-ingres)"; exit 1 ;;
+    *) err "Perintah tidak dikenal: $CMD (pakai: all | sync | build | upload | clean | status | bersih | reset-ingres | cek66)"; exit 1 ;;
 esac
