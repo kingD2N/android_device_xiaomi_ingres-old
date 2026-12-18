@@ -319,6 +319,7 @@ unpatch_per_app_refresh_rate() {
 
 unpatch_source() {
     unpatch_dax
+    unpatch_remote_buttons
     unpatch_spatial_audio
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -458,6 +459,25 @@ fix_dax() {
         n=1
     done < <(dax_files)
     [ $n = 1 ] && info "Tambalan: Dolby Atmos memakai tuning speaker POCO F4 GT (surround lebar, DAX_STOCK=1 = bawaan)"
+    return 0
+}
+# hardware/xiaomi LineageOS (16/12/2026): XiaomiRemoteButtons (tombol remote TV Xiaomi, tidak dipakai
+# HP) kini butuh RemoteButtons-core dari device/lineage/atv versi baru. ROM yang tidak punya modul
+# itu (atv dipin versi lama atau tidak ada) gagal di soong "depends on undefined module
+# RemoteButtons-core": Android.bp paket itu disembunyikan selama build (dikembalikan saat unpatch).
+REMOTE_BP="hardware/xiaomi/packages/RemoteButtons/Android.bp"
+fix_remote_buttons() {
+    [ -f "$REMOTE_BP" ] || return 0
+    grep -q 'RemoteButtons-core' "$REMOTE_BP" || return 0
+    grep -rqs --include=Android.bp 'name: "RemoteButtons-core"' device/lineage/atv && return 0
+    mv -f "$REMOTE_BP" "$REMOTE_BP.ingres-off" \
+        && info "Tambalan: XiaomiRemoteButtons (remote TV) dilewati, RemoteButtons-core tidak ada di ROM ini"
+    return 0
+}
+unpatch_remote_buttons() {
+    if [ -f "$REMOTE_BP.ingres-off" ]; then
+        mv -f "$REMOTE_BP.ingres-off" "$REMOTE_BP"
+    fi
     return 0
 }
 # Audio spasial Dolby (Spatializer libswspatializer) tanpa kresek. Diuji di RROS 15/12/2026 dengan
@@ -601,6 +621,7 @@ patch_source() {
     fix_gamekey
     fix_launcher3_bubble
     fix_dax
+    fix_remote_buttons
     fix_spatial_audio
 }
 
