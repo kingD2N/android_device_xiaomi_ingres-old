@@ -670,9 +670,8 @@ fix_spatial_audio() {
 import re, sys
 
 MARK = sys.argv[1]
-# Bluetooth A2DP sengaja tidak ikut: lewat output spasial (latensi A2DP ~500 ms), musik stereo
-# ke headset BT tersendat seperti kaset rusak ±2 detik tiap ganti lagu. BT memakai output biasa.
-SINKS = {"Speaker", "Wired Headset", "Wired Headphones", "USB Device Out", "USB Headset Out"}
+SINKS = {"Speaker", "Wired Headset", "Wired Headphones", "USB Device Out", "USB Headset Out",
+         "BT A2DP Out", "BT A2DP Headphones", "BT A2DP Speaker"}
 
 
 def policy(path):
