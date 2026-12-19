@@ -329,6 +329,7 @@ unpatch_source() {
     unpatch_dax
     unpatch_spatial_audio
     unpatch_spatializer_engine
+    unpatch_music_effect_output
     unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -462,6 +463,48 @@ PY
     else
         unpatch_spatializer_engine
         err "Audio spasial: Spatializer.cpp berubah, tambalan ganti lagu dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+# Efek Dolby global (DAP, sesi 0) tidak dipindah-pindah saat ganti lagu. Saat lagu lama berhenti
+# dan lagu baru belum mulai, tidak ada output musik yang aktif; AudioPolicy lalu memindahkan efek
+# musik global dari output audio spasial ke output utama, dan langsung kembali saat lagu baru
+# mulai. Setiap pindah, Dolby mematikan, mengatur ulang (stereo/speaker <-> 7.1.4/BT), dan
+# menyalakan efek dengan crossfade, terdengar seperti kaset rusak 1-2 detik (log: moveEffectChain_ll
+# sesi 0 bolak-balik dalam ±130 ms). Tanpa musik aktif, efek kini tetap di output terakhir selama
+# output itu masih terbuka; begitu musik mulai, pemilihan output tetap seperti AOSP.
+APM_FX=frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+unpatch_music_effect_output() {
+    git -C frameworks/av checkout -q -- "${APM_FX#frameworks/av/}" 2>/dev/null || true
+}
+fix_music_effect_output() {
+    [ -f "$APM_FX" ] || return 0   # source belum disinkron
+    unpatch_music_effect_output
+    if python3 - "$APM_FX" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+i = s.find("audio_io_handle_t AudioPolicyManager::selectOutputForMusicEffects()")
+old = ("    while (output == AUDIO_IO_HANDLE_NONE) {\n"
+       "        audio_io_handle_t outputOffloaded = AUDIO_IO_HANDLE_NONE;\n")
+new = ("    while (output == AUDIO_IO_HANDLE_NONE) {\n"
+       "        // ingres: tanpa musik aktif (mis. jeda ganti lagu) efek musik global tetap di output\n"
+       "        // terakhir selama masih terbuka; efek Dolby yang dipindah bolak-balik ber-crossfade.\n"
+       "        if (!activeOnly && mMusicEffectOutput != AUDIO_IO_HANDLE_NONE\n"
+       "                && mOutputs.indexOfKey(mMusicEffectOutput) >= 0) {\n"
+       "            output = mMusicEffectOutput;\n"
+       "            break;\n"
+       "        }\n"
+       "        audio_io_handle_t outputOffloaded = AUDIO_IO_HANDLE_NONE;\n")
+if i < 0 or s.count(old) != 1 or s.find(old) < i:
+    sys.exit("selectOutputForMusicEffects tidak cocok")
+open(p, "w").write(s.replace(old, new))
+PY
+    then
+        info "Tambalan: efek Dolby tidak berpindah output saat ganti lagu (tanpa crossfade)"
+    else
+        unpatch_music_effect_output
+        err "Efek musik global: AudioPolicyManager.cpp berubah, tambalan ganti lagu dilewati (ROM tetap bisa di-build)"
     fi
     return 0
 }
@@ -750,6 +793,7 @@ patch_source() {
     fix_dax
     fix_spatial_audio
     fix_spatializer_engine
+    fix_music_effect_output
 }
 
 # AlphaDroid 16: source inti ada di GitHub; hanya GApps (vendor/pixel/*) dan FaceUnlock
