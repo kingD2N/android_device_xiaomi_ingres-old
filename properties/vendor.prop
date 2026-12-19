@@ -11,3 +11,8 @@ persist.vendor.fingerprint.sensor_location=1080|1000|200|local:46309465455800551
 # Audio spasial: utas efek Spatializer (Dolby) diberi uclamp.min 300 supaya tidak tertahan di
 # inti kecil/frekuensi rendah sesudah pindah inti (nilai saran AOSP, dibaca effect HAL 7.0)
 audio.spatializer.effect.util_clamp_min=300
+
+# Audio spasial juga untuk konten stereo (musik, YouTube, game). Android 16+ hanya memproses
+# konten multichannel (5.1/7.1) bila properti ini tidak ada, jadi sakelar Audio spasial seperti
+# tidak berpengaruh. Dolby sony-A17 (RROS dkk.) sudah menyetelnya; Dolby Ghosuto belum.
+ro.audio.stereo_spatialization_enabled=true
