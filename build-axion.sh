@@ -416,7 +416,8 @@ unpatch_spatializer_engine() {
 fix_spatializer_engine() {
     [ -f "$SPAT_ENGINE" ] || return 0   # source belum disinkron
     unpatch_spatializer_engine
-    if python3 - "$SPAT_ENGINE" <<'PY'
+    local out
+    if out=$(python3 - "$SPAT_ENGINE" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -426,10 +427,36 @@ new = ("        // ingres: mesin tidak dimatikan saat sesaat tidak ada track akt
        "        if (mLevel != Spatialization::Level::NONE) {\n")
 if s.count(old) != 1 or "void Spatializer::checkEngineState_l()" not in s:
     sys.exit("checkEngineState_l tidak cocok")
-open(p, "w").write(s.replace(old, new))
+s = s.replace(old, new)
+# Ganti lagu: dengan mesin selalu aktif, LEVEL dan pose kepala yang dikirim ulang tiap track
+# berubah selalu sama. Tiap kiriman membuat Dolby menerapkan ulang ±30 parameter spasial (dua kali
+# per next), terdengar seperti kaset rusak. Kirim ulang hanya bila kebutuhan head tracking berubah.
+told = ("        mActiveTracksMasks = activeTracksMasks;\n"
+        "        checkEngineState_l();\n"
+        "        checkSensorsState_l();\n"
+        "    }\n")
+tnew = ("        // ingres: mesin tidak bergantung jumlah track; parameter efek dikirim ulang hanya bila\n"
+        "        // kebutuhan head tracking berubah (Dolby menerapkan ulang semua parameter tiap kiriman).\n"
+        "        const bool headTrackingBefore = shouldUseHeadTracking_l();\n"
+        "        mActiveTracksMasks = activeTracksMasks;\n"
+        "        if (shouldUseHeadTracking_l() != headTrackingBefore) {\n"
+        "            checkEngineState_l();\n"
+        "            checkSensorsState_l();\n"
+        "        }\n"
+        "    }\n")
+i = s.find("void Spatializer::updateActiveTracks(")
+if i >= 0 and s.count(told) == 1 and s.find(told) > i and "bool Spatializer::shouldUseHeadTracking_l()" in s:
+    s = s.replace(told, tnew)
+    print("ingres-tracks")
+open(p, "w").write(s)
 PY
+    )
     then
         info "Tambalan: audio spasial tanpa jeda saat ganti lagu (mesin spasial tetap aktif)"
+        case "$out" in
+            *ingres-tracks*) info "Tambalan: next lagu tanpa mengirim ulang parameter audio spasial ke Dolby" ;;
+            *) err "Audio spasial: updateActiveTracks berubah, tambalan next lagu dilewati (ROM tetap bisa di-build)" ;;
+        esac
     else
         unpatch_spatializer_engine
         err "Audio spasial: Spatializer.cpp berubah, tambalan ganti lagu dilewati (ROM tetap bisa di-build)"
