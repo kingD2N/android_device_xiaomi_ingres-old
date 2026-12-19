@@ -703,6 +703,7 @@ unpatch_source() {
     unpatch_gpu_driver
     unpatch_dv_cfg
     unpatch_aod_fade
+    unpatch_charge_anim_switch
     unpatch_signing
     unpatch_installer_blur
     unpatch_gboard
@@ -793,6 +794,38 @@ PY
     else
         unpatch_aod_fade
         err "AOD halus: source SystemUI berubah, tambalan dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+# Saklar animasi cas ROM, sama dengan Lunaris: Settings.System charging_animation=0 = riak/animasi
+# cas SystemUI tidak diputar saat charger dicolok. Diisi Ingres Parts saat animasi chargernya sendiri
+# (atau "Mati") dipilih, supaya dua animasi tidak bertumpuk. Kunci kosong/1 = perilaku asli EvoX.
+CHG_RIPPLE=frameworks/base/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt
+unpatch_charge_anim_switch() {
+    git -C frameworks/base checkout -q -- "${CHG_RIPPLE#frameworks/base/}" 2>/dev/null || true
+}
+fix_charge_anim_switch() {
+    [ -f "$CHG_RIPPLE" ] || return 0   # source belum disinkron
+    unpatch_charge_anim_switch
+    if python3 - "$CHG_RIPPLE" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "    fun startRipple() {\n"
+new = old + """        // ingres: Settings.System charging_animation=0 mematikan animasi cas ROM (Ingres Parts)
+        if (android.provider.Settings.System.getIntForUser(context.contentResolver,
+                "charging_animation", 1, android.os.UserHandle.USER_CURRENT) == 0) {
+            return
+        }
+"""
+if s.count(old) != 1: sys.exit("startRipple tidak cocok")
+open(p, "w").write(s.replace(old, new))
+PY
+    then
+        info "Tambalan: animasi cas ROM bisa dimatikan dari Ingres Parts (charging_animation)"
+    else
+        unpatch_charge_anim_switch
+        err "Saklar animasi cas: source SystemUI berubah, tambalan dilewati (ROM tetap bisa di-build)"
     fi
     return 0
 }
@@ -1282,6 +1315,7 @@ patch_source() {
     fix_gpu_driver
     fix_dv_cfg
     fix_aod_fade
+    fix_charge_anim_switch
     fix_dolby_vision
     fix_gamekey
     fix_launcher3
