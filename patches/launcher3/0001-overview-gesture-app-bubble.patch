@@ -1,5 +1,5 @@
 diff --git a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
-index f4346bd..16b95b2 100644
+index 60c596b..2eea778 100644
 --- a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
 +++ b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
 @@ -74,6 +74,7 @@ import android.animation.AnimatorSet;
@@ -10,7 +10,7 @@ index f4346bd..16b95b2 100644
  import android.app.WindowConfiguration;
  import android.content.ComponentName;
  import android.content.Context;
-@@ -137,6 +138,7 @@ import com.android.launcher3.taskbar.TaskbarInteractor;
+@@ -136,6 +137,7 @@ import com.android.launcher3.taskbar.TaskbarInteractor;
  import com.android.launcher3.taskbar.TaskbarThresholdUtils;
  import com.android.launcher3.taskbar.TaskbarUiState;
  import com.android.launcher3.taskbar.TaskbarUiStateMonitor;
@@ -18,7 +18,7 @@ index f4346bd..16b95b2 100644
  import com.android.launcher3.taskbar.customization.TaskbarFeatureEvaluator;
  import com.android.launcher3.uioverrides.QuickstepLauncher;
  import com.android.launcher3.util.DisplayController;
-@@ -184,6 +186,7 @@ import com.android.systemui.shared.system.TaskStackChangeListener;
+@@ -180,6 +182,7 @@ import com.android.systemui.shared.system.TaskStackChangeListener;
  import com.android.systemui.shared.system.TaskStackChangeListeners;
  import com.android.wm.shell.shared.GroupedTaskInfo;
  import com.android.wm.shell.shared.TransactionPool;
@@ -26,7 +26,7 @@ index f4346bd..16b95b2 100644
  import com.android.wm.shell.shared.desktopmode.DesktopModeStatus;
  import com.android.wm.shell.shared.pip.PipFlags;
  import com.android.wm.shell.shared.startingsurface.SplashScreenExitAnimationUtils;
-@@ -218,6 +221,7 @@ public abstract class AbsSwipeUpHandler<
+@@ -214,6 +217,7 @@ public abstract class AbsSwipeUpHandler<
      private static final String LMO_FREEFORM_INTENT = "com.libremobileos.freeform.START_FREEFORM";
      private static final String LMO_FREEFORM_PACKAGE = "com.libremobileos.freeform";
      private static final String OVERVIEW_GESTURE_ACTION_SPLIT_SCREEN = "split_screen";
@@ -34,7 +34,17 @@ index f4346bd..16b95b2 100644
  
      protected final RecentsAnimationDeviceState mDeviceState;
      protected final BaseContainerInterface<STATE, RECENTS_CONTAINER> mContainerInterface;
-@@ -2985,6 +2989,11 @@ public abstract class AbsSwipeUpHandler<
+@@ -2483,6 +2487,9 @@ public abstract class AbsSwipeUpHandler<
+         }
+         mInputConsumerProxy.unregisterOnTouchDownCallback();
+         endRunningWindowAnim(false);
++        // Semua jalur pembatalan (task muncul, Launcher hancur, animasi recents batal) berakhir
++        // di sini: getar gestur wajib berhenti walau reset() tidak dipanggil.
++        stopFreeformTicks();
+ 
+         if (mGestureEndCallback != null) {
+             mGestureEndCallback.run();
+@@ -2739,6 +2746,11 @@ public abstract class AbsSwipeUpHandler<
                  LauncherPrefs.OVERVIEW_GESTURE_ACTION.get(mContext));
      }
  
@@ -46,7 +56,75 @@ index f4346bd..16b95b2 100644
      private float getOverviewGestureThreshold() {
          int progress = LauncherPrefs.FREEFORM_GESTURE_PROGRESS.get(mContext);
          return Utilities.boundToRange(progress / 10f, 1f, 5f);
-@@ -3144,6 +3153,9 @@ public abstract class AbsSwipeUpHandler<
+@@ -2746,11 +2758,25 @@ public abstract class AbsSwipeUpHandler<
+ 
+     private boolean mHasSplitScreenGestureStarted = false;
+     private boolean mIsFreeformVibrating = false;
++    // Batas pengaman getar ambang gestur: 60 tick x 50 ms = 3 detik.
++    private static final int FREEFORM_MAX_TICKS = 60;
++    private int mFreeformTickCount = 0;
++    // Jeda setelah transisi recents selesai sebelum gelembung diluncurkan.
++    private static final long BUBBLE_LAUNCH_DELAY_MS = 200;
++
++    /** Getar hanya untuk aksi jendela mengambang (gelembung tanpa getar), selama gestur ditahan. */
++    private boolean canPlayFreeformTicks() {
++        return mIsFreeformVibrating
++                && mGestureState.getEndTarget() == null
++                && !mStateCallback.hasStates(STATE_HANDLER_INVALIDATED)
++                && mFreeformTickCount < FREEFORM_MAX_TICKS && !isBubbleOverviewGestureAction();
++    }
+ 
+     private final Runnable mFreeformVibrateRunnable = new Runnable() {
+         @Override
+         public void run() {
+-            if (mIsFreeformVibrating) {
++            if (canPlayFreeformTicks()) {
++                mFreeformTickCount++;
+                 VibratorWrapper.INSTANCE.get(mContext).vibrate(
+                         android.os.VibrationEffect.createPredefined(
+                                 android.os.VibrationEffect.EFFECT_TICK));
+@@ -2762,15 +2788,23 @@ public abstract class AbsSwipeUpHandler<
+     private void startFreeformVibration() {
+         if (!mIsFreeformVibrating) {
+             mIsFreeformVibrating = true;
++            mFreeformTickCount = 0;
+             Toast.makeText(
+                     mContext,
+-                    R.string.freeform_gesture_threshold_reached,
++                    isBubbleOverviewGestureAction()
++                            ? R.string.bubble_gesture_threshold_reached
++                            : R.string.freeform_gesture_threshold_reached,
+                     Toast.LENGTH_SHORT).show();
+             mFreeformVibrateRunnable.run();
+             animateFreeformScale(true);
+         }
+     }
+ 
++    /** Hentikan getar berulang saja (skala jendela dikembalikan oleh reset()). */
++    private void stopFreeformTicks() {
++        MAIN_EXECUTOR.getHandler().removeCallbacks(mFreeformVibrateRunnable);
++    }
++
+     private void resetOverviewGestureState() {
+         stopFreeformFeedback();
+         mHasSplitScreenGestureStarted = false;
+@@ -2824,6 +2858,15 @@ public abstract class AbsSwipeUpHandler<
+             return;
+         }
+ 
++        // Jari sudah diangkat atau handler selesai: animasi ke Home masih memanggil
++        // updateSysUiFlags(), dulu ini menyalakan ulang getar setelah reset() dan tidak
++        // pernah berhenti. Cukup hentikan getar; skala jendela dikembalikan oleh reset().
++        if (mGestureState.getEndTarget() != null
++                || mStateCallback.hasStates(STATE_HANDLER_INVALIDATED)) {
++            stopFreeformTicks();
++            return;
++        }
++
+         if (isSplitScreenOverviewGestureAction()) {
+             updateSplitScreenGestureProgress(windowProgress);
+             return;
+@@ -2898,6 +2941,9 @@ public abstract class AbsSwipeUpHandler<
          if (isSplitScreenOverviewGestureAction()) {
              return mHasSplitScreenGestureStarted ? RECENTS : null;
          }
@@ -56,7 +134,7 @@ index f4346bd..16b95b2 100644
          if (mCurrentShift.value < getOverviewGestureThreshold()) {
              return null;
          }
-@@ -3156,6 +3168,36 @@ public abstract class AbsSwipeUpHandler<
+@@ -2910,6 +2956,44 @@ public abstract class AbsSwipeUpHandler<
          return HOME;
      }
  
@@ -84,9 +162,17 @@ index f4346bd..16b95b2 100644
 +        }
 +        final Intent bubbleIntent = launchIntent;
 +        final UserHandle bubbleUser = UserHandle.of(runningTask.userId);
-+        mGestureState.runOnceAtState(STATE_END_TARGET_ANIMATION_FINISHED,
-+                () -> BubbleActivityStarter.INSTANCE.get(mContext).showAppBubble(
-+                        bubbleIntent, bubbleUser, EntryPoint.TASKBAR_ICON_MENU));
++        // Luncurkan gelembung setelah transisi recents benar-benar selesai ke Home. Kalau
++        // diluncurkan saat transisi masih jalan, task yang sama digabung ke animasi recents
++        // (onTasksAppeared): gestur dibatalkan dan gelembung terbuka kosong (layar buram).
++        mStateCallback.runOnceAtState(STATE_SCALED_CONTROLLER_HOME | STATE_CURRENT_TASK_FINISHED,
++                () -> MAIN_EXECUTOR.getHandler().postDelayed(() -> {
++                    if (mGestureState.getEndTarget() != HOME) {
++                        return;
++                    }
++                    BubbleActivityStarter.INSTANCE.get(mContext).showAppBubble(
++                            bubbleIntent, bubbleUser, EntryPoint.TASKBAR_ICON_MENU);
++                }, BUBBLE_LAUNCH_DELAY_MS));
 +        return HOME;
 +    }
 +
@@ -95,19 +181,20 @@ index f4346bd..16b95b2 100644
              return false;
 diff --git a/res/values-in/overview_gesture_bubble_strings.xml b/res/values-in/overview_gesture_bubble_strings.xml
 new file mode 100644
-index 0000000..4fba247
+index 0000000..058ecdc
 --- /dev/null
 +++ b/res/values-in/overview_gesture_bubble_strings.xml
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,5 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="overview_gesture_action_bubble">Gelembung aplikasi</string>
++    <string name="bubble_gesture_threshold_reached">Lepas untuk membuka gelembung</string>
 +</resources>
 diff --git a/res/values/cr_arrays.xml b/res/values/cr_arrays.xml
-index 1d5760c..89f11f3 100644
+index 1f88a34..5b95ae1 100644
 --- a/res/values/cr_arrays.xml
 +++ b/res/values/cr_arrays.xml
-@@ -135,11 +135,13 @@
+@@ -173,11 +173,13 @@
      <string-array name="overview_gesture_action_entries">
          <item>@string/overview_gesture_action_freeform</item>
          <item>@string/overview_gesture_action_split_screen</item>
@@ -123,11 +210,12 @@ index 1d5760c..89f11f3 100644
      <string-array name="themed_icon_color_preset_entries">
 diff --git a/res/values/overview_gesture_bubble_strings.xml b/res/values/overview_gesture_bubble_strings.xml
 new file mode 100644
-index 0000000..f803cc0
+index 0000000..3c42d5d
 --- /dev/null
 +++ b/res/values/overview_gesture_bubble_strings.xml
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,5 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="overview_gesture_action_bubble">App bubble</string>
++    <string name="bubble_gesture_threshold_reached">Release to open as bubble</string>
 +</resources>

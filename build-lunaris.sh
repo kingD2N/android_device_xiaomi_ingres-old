@@ -248,8 +248,11 @@ fix_dolby_vision() {
 
 # Launcher3 Lunaris: gestur "geser ke atas dari aplikasi" bawaan (Setelan Launcher > Recents >
 # Gestur) mendapat aksi ketiga "Gelembung aplikasi" selain Freeform dan Layar terpisah.
-# Pilih aksinya di pengaturan itu, lalu geser ke atas melewati batas (ada getar) dan lepas
-# -> aplikasi dibuka sebagai gelembung. Gaya Recents tidak disentuh. Patch disimpan di device tree.
+# Pilih aksinya di pengaturan itu, lalu geser ke atas melewati batas dan lepas -> aplikasi
+# dibuka sebagai gelembung. Gaya Recents tidak disentuh. Patch disimpan di device tree.
+# Getar gestur (sama dengan perbaikan RROS 11-12/12/2026): getar ambang Freeform berhenti di
+# semua jalur batal (dulu bisa getar terus sampai getaran sentuh dimatikan), batas pengaman
+# 3 detik, aksi gelembung tanpa getar, gelembung diluncurkan setelah animasi recents selesai.
 L3_DIR=packages/apps/Launcher3
 L3_PATCH="$SRC/device/xiaomi/ingres/patches/launcher3/0001-overview-gesture-app-bubble.patch"
 # Kembalikan berkas yang disentuh sebuah tambalan ke kondisi repo (dipakai kalau versi
@@ -274,7 +277,7 @@ fix_launcher3_bubble() {
             return 0
         }
     fi
-    info "Tambalan: Launcher3 gestur geser ke atas -> aksi gelembung aplikasi"
+    info "Tambalan: Launcher3 gestur geser ke atas -> gelembung aplikasi, getar gestur tidak nyangkut"
 }
 
 unpatch_source() {
