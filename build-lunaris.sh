@@ -287,6 +287,8 @@ unpatch_source() {
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_slider_haptics
+    unpatch_gamespace
+    unpatch_dolby_entries
     unpatch_signing
     git -C hardware/qcom-caf/sm8450/display checkout -q -- composer/hwc_display.cpp 2>/dev/null || true
     git -C vendor/xiaomi/gamekey checkout -q -- third_party/rust 2>/dev/null || true
@@ -432,6 +434,137 @@ PY
         unpatch_slider_haptics
         err "Getar slider: source SystemUI berubah, tambalan dilewati (ROM tetap bisa di-build)"
     fi
+    return 0
+}
+# Game Space bawaan Lunaris ("Ruang Game", io.chaldeaprjkt.gamespace) dibuang: mode game, crosshair,
+# dan Game Toolbox sudah diurus Ingres Parts, jadi tidak ada dua aplikasi game yang bertumpuk. Entri
+# "Gaming mode" di Setelan Lunaris (Singularity) yang membuka Game Space ikut dibuang supaya Setelan
+# tidak force close saat diketuk. GAMESPACE=1 = Game Space tetap dipasang.
+LUN_PKGS_MK=vendor/lineage/config/lunaris.mk
+LUN_MISC_XML=packages/apps/Singularity/res/xml/lunaris_settings_miscellaneous.xml
+unpatch_gamespace() {
+    git -C vendor/lineage checkout -q -- config/lunaris.mk 2>/dev/null || true
+    git -C packages/apps/Singularity checkout -q -- res/xml/lunaris_settings_miscellaneous.xml 2>/dev/null || true
+}
+drop_gamespace() {
+    unpatch_gamespace
+    [ "${GAMESPACE:-0}" = 1 ] && return 0
+    [ -f "$LUN_PKGS_MK" ] || return 0   # source belum disinkron
+    if ! grep -q '^[[:space:]]*GameSpace[[:space:]]*\\$' "$LUN_PKGS_MK"; then
+        if grep -qw 'GameSpace' "$LUN_PKGS_MK"; then
+            err "Game Space tidak bisa dibuang otomatis (susunan $LUN_PKGS_MK berubah), dilewati"
+        fi
+        return 0
+    fi
+    if [ -f "$LUN_MISC_XML" ] && grep -q 'io.chaldeaprjkt.gamespace' "$LUN_MISC_XML"; then
+        if ! python3 - "$LUN_MISC_XML" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+new, n = re.subn(r'\n *<!-- Gaming mode -->\n *<Preference\s+android:key="gaming_mode".*?</Preference>\n',
+                 "\n", s, flags=re.S)
+if n != 1 or "io.chaldeaprjkt.gamespace" in new:
+    sys.exit(1)
+open(p, "w").write(new)
+PY
+        then
+            unpatch_gamespace
+            err "Game Space tidak dibuang: entri Gaming mode di Setelan Lunaris tidak dikenali"
+            return 0
+        fi
+    fi
+    sed -i '/^[[:space:]]*GameSpace[[:space:]]*\\$/d' "$LUN_PKGS_MK"
+    info "Tambalan: Game Space bawaan (Ruang Game) dibuang, mode game diurus Ingres Parts"
+    return 0
+}
+# Dolby rapi di Ingres Parts: ikon peluncur dan entri Setelan > Suara aplikasi Dolby dipindah ke
+# activity-alias LauncherEntry/SettingsEntry yang disembunyikan Ingres Parts (EntryPoints). Dolby
+# dibuka dari Ingres Parts > Fitur lain atau tekan lama ubin Dolby di QS. DOLBY_ICON=1 = seperti asli.
+DOLBY_MANIFESTS="LunarisDolby/AndroidManifest.xml dolby/AndroidManifest.xml"
+unpatch_dolby_entries() {
+    local f
+    for f in $DOLBY_MANIFESTS; do
+        git -C hardware/dolby checkout -q -- "$f" 2>/dev/null || true
+    done
+}
+fix_dolby_entries() {
+    unpatch_dolby_entries
+    [ "${DOLBY_ICON:-0}" = 1 ] && return 0
+    local f patched=0
+    for f in $DOLBY_MANIFESTS; do
+        [ -f "hardware/dolby/$f" ] || continue
+        if python3 - "hardware/dolby/$f" <<'PY'
+import re
+import sys
+import xml.dom.minidom
+
+# Ikon peluncur dan entri Setelan > Suara milik aplikasi Dolby (org.lunaris.dolby) dipindah ke
+# activity-alias LauncherEntry / SettingsEntry. Ingres Parts menyembunyikan alias itu (EntryPoints)
+# sehingga Dolby dibuka dari Ingres Parts > Fitur lain, tanpa ikon ganda di layar utama.
+p = sys.argv[1]
+s = open(p).read()
+if "org.lunaris.dolby" not in s:
+    sys.exit("bukan manifest Dolby org.lunaris.dolby")
+if ".ui.LauncherEntry" in s:
+    sys.exit(0)  # sudah memakai alias
+
+m = re.search(r'( *)<activity\s+android:name="\.ui\.DolbyActivity".*?</activity>\n', s, re.S)
+if not m:
+    sys.exit("DolbyActivity tidak ditemukan")
+act = m.group(0)
+ind = m.group(1)
+
+launcher = re.search(r' *<intent-filter>\s*<action android:name="android\.intent\.action\.MAIN"\s*/>\s*'
+                     r'<category android:name="android\.intent\.category\.LAUNCHER"\s*/>\s*</intent-filter>\n', act)
+ia = re.search(r' *<action android:name="com\.android\.settings\.action\.IA_SETTINGS"\s*/>\n', act)
+metas = re.findall(r' *<meta-data\s+android:name="com\.android\.settings\.[^"]+"\s+android:value="[^"]*"\s*/>\n', act)
+if not launcher or not ia or not metas:
+    sys.exit("susunan DolbyActivity berubah")
+
+new_act = act.replace(launcher.group(0), "").replace(ia.group(0), "")
+for meta in metas:
+    new_act = new_act.replace(meta, "")
+# intent-filter yang jadi kosong (hanya berisi IA_SETTINGS) dibuang
+new_act = re.sub(r' *<intent-filter>\s*</intent-filter>\n', "", new_act)
+
+inner = ind + "    "
+meta_lines = "".join(inner + re.sub(r'\s+', ' ', mt.strip()) + "\n" for mt in metas)
+aliases = (
+    f"{ind}<!-- ingres: ikon peluncur dan entri Setelan dipindah ke alias; Ingres Parts menyembunyikannya\n"
+    f"{ind}     dan membuka Dolby dari menu Fitur lain. -->\n"
+    f'{ind}<activity-alias\n'
+    f'{inner}android:name=".ui.SettingsEntry"\n'
+    f'{inner}android:targetActivity=".ui.DolbyActivity"\n'
+    f'{inner}android:label="@string/dolby_title"\n'
+    f'{inner}android:exported="true">\n'
+    f'{inner}<intent-filter>\n'
+    f'{inner}    <action android:name="com.android.settings.action.IA_SETTINGS" />\n'
+    f'{inner}</intent-filter>\n'
+    f'{meta_lines}'
+    f'{ind}</activity-alias>\n'
+    f'{ind}<activity-alias\n'
+    f'{inner}android:name=".ui.LauncherEntry"\n'
+    f'{inner}android:targetActivity=".ui.DolbyActivity"\n'
+    f'{inner}android:label="@string/dolby_title"\n'
+    f'{inner}android:exported="true">\n'
+    f'{inner}<intent-filter>\n'
+    f'{inner}    <action android:name="android.intent.action.MAIN" />\n'
+    f'{inner}    <category android:name="android.intent.category.LAUNCHER" />\n'
+    f'{inner}</intent-filter>\n'
+    f'{ind}</activity-alias>\n'
+)
+s = s.replace(act, new_act + aliases)
+xml.dom.minidom.parseString(s.encode())  # harus tetap XML yang sah
+open(p, "w").write(s)
+PY
+        then
+            patched=1
+        else
+            git -C hardware/dolby checkout -q -- "$f" 2>/dev/null || true
+            err "Dolby: susunan $f berubah, ikon Dolby dibiarkan"
+        fi
+    done
+    [ "$patched" = 1 ] && info "Tambalan: ikon dan entri Setelan Dolby dirapikan ke Ingres Parts"
     return 0
 }
 # Dolby Vision: setelan layar POCO F4 GT. dolby_vision.cfg bawaan hardware/dolby berasal dari panel
@@ -711,6 +844,8 @@ patch_source() {
     fix_dv_cfg
     fix_aod_fade
     fix_slider_haptics
+    drop_gamespace
+    fix_dolby_entries
     fix_dolby_vision
     fix_gamekey
     fix_launcher3_bubble
