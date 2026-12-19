@@ -404,6 +404,38 @@ PY
     fi
     return 0
 }
+# Mesin audio spasial tetap aktif selama Audio spasial menyala. Spatializer AOSP mematikan mesin
+# efek setiap kali tidak ada track aktif, lalu menyalakannya lagi saat track baru mulai. Saat ganti
+# lagu, pemutar menghentikan lagu lama sebelum memulai yang baru, jadi mesin Dolby mati-nyala dan
+# memulai ulang dengan senyap ±2 detik lalu fade-in (terdengar seperti kaset rusak). Tanpa track
+# aktif, thread tetap masuk standby seperti biasa, jadi tidak ada beban tambahan.
+SPAT_ENGINE=frameworks/av/services/audiopolicy/service/Spatializer.cpp
+unpatch_spatializer_engine() {
+    git -C frameworks/av checkout -q -- "${SPAT_ENGINE#frameworks/av/}" 2>/dev/null || true
+}
+fix_spatializer_engine() {
+    [ -f "$SPAT_ENGINE" ] || return 0   # source belum disinkron
+    unpatch_spatializer_engine
+    if python3 - "$SPAT_ENGINE" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "        if (mLevel != Spatialization::Level::NONE && mActiveTracksMasks.size() > 0) {\n"
+new = ("        // ingres: mesin tidak dimatikan saat sesaat tidak ada track aktif (ganti lagu);\n"
+       "        // mesin Dolby yang dinyalakan ulang senyap ±2 detik lalu fade-in.\n"
+       "        if (mLevel != Spatialization::Level::NONE) {\n")
+if s.count(old) != 1 or "void Spatializer::checkEngineState_l()" not in s:
+    sys.exit("checkEngineState_l tidak cocok")
+open(p, "w").write(s.replace(old, new))
+PY
+    then
+        info "Tambalan: audio spasial tanpa jeda saat ganti lagu (mesin spasial tetap aktif)"
+    else
+        unpatch_spatializer_engine
+        err "Audio spasial: Spatializer.cpp berubah, tambalan ganti lagu dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
 
 fix_per_app_refresh_rate() {
     apply_tree_patch frameworks/base "$FW_PERAPP_PATCH" \
@@ -416,6 +448,7 @@ fix_per_app_refresh_rate() {
 unpatch_source() {
     unpatch_dax
     unpatch_spatial_audio
+    unpatch_spatializer_engine
     unpatch_gboard
     unpatch_dv_cfg
     if [ -f "$PI_PATCH" ] && git -C frameworks/base apply --check -R "$PI_PATCH" 2>/dev/null; then
@@ -723,6 +756,7 @@ patch_source() {
     fix_gboard
     fix_dax
     fix_spatial_audio
+    fix_spatializer_engine
 }
 
 # ------------------------------------------------------------------ sync
