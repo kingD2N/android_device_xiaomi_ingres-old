@@ -286,6 +286,7 @@ unpatch_source() {
     unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
+    unpatch_slider_haptics
     unpatch_signing
     git -C hardware/qcom-caf/sm8450/display checkout -q -- composer/hwc_display.cpp 2>/dev/null || true
     git -C vendor/xiaomi/gamekey checkout -q -- third_party/rust 2>/dev/null || true
@@ -363,6 +364,73 @@ PY
     else
         unpatch_aod_fade
         err "AOD halus: source SystemUI berubah, tambalan dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+# Getar slider (volume, panel volume, slider kecerahan View) dibuat lembut. HAL getar POCO F4 GT
+# tidak punya primitive (durasi LOW_TICK 0 ms), sehingga SliderHapticFeedbackProvider memutar
+# tekstur hampir tiap frame (terasa "brrr" cepat saat volume digeser, dan getar beruntun seperti
+# itu bisa membuat driver getar macet). Di HAL tanpa primitive: satu getar tekstur halus tiap 10%
+# gerakan, minimal 60 ms, sama dengan slider kecerahan QS. HP dengan primitive tidak berubah.
+SLIDER_HAPTICS=frameworks/base/packages/SystemUI/src/com/android/systemui/haptics/slider/SliderHapticFeedbackProvider.kt
+unpatch_slider_haptics() {
+    git -C frameworks/base checkout -q -- "${SLIDER_HAPTICS#frameworks/base/}" 2>/dev/null || true
+}
+fix_slider_haptics() {
+    [ -f "$SLIDER_HAPTICS" ] || return 0   # source belum disinkron
+    unpatch_slider_haptics
+    if python3 - "$SLIDER_HAPTICS" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+TICK = """        if (lowTickDurationMs <= 0) {
+            // ingres: HAL tanpa primitive, satu getar tekstur halus (sama dengan slider kecerahan)
+            vibratorHelper.vibrate(INGRES_TEXTURE_TICK, VIBRATION_ATTRIBUTES_PIPELINING)
+            return
+        }
+"""
+for fn in ("performContinuousSliderDragVibration", "performDiscreteSliderDragVibration"):
+    head = "    private fun %s(scale: Float) {\n" % fn
+    if s.count(head) != 1: sys.exit(fn + " tidak cocok")
+    s = s.replace(head, head + TICK)
+lun_old = "        if (deltaProgress < config.deltaProgressForDragThreshold) return\n"
+rr_old = "        return if (isComingFromBookend) {\n"
+if s.count(lun_old) == 1 and "val elapsedSinceLastDrag = currentTime - dragTextureLastTime\n" in s:
+    s = s.replace(lun_old, lun_old + """        // ingres: HAL tanpa primitive (LOW_TICK 0 ms): tiap 10% gerakan, minimal 60 ms
+        if (lowTickDurationMs <= 0 &&
+            (elapsedSinceLastDrag < INGRES_FALLBACK_MIN_MS ||
+                (config.sliderStepSize == 0f && deltaProgress < INGRES_FALLBACK_STEP))
+        ) return
+""")
+elif s.count(rr_old) == 1 and "val isComingFromBookend =" in s:
+    s = s.replace(rr_old, """        // ingres: HAL tanpa primitive (LOW_TICK 0 ms): tiap 10% gerakan, minimal 60 ms
+        if (lowTickDurationMs <= 0 && !isComingFromBookend &&
+            (currentTime - dragTextureLastTime < INGRES_FALLBACK_MIN_MS ||
+                (config.sliderStepSize == 0f &&
+                    abs(normalizedSliderProgress - dragTextureLastProgress) < INGRES_FALLBACK_STEP))
+        ) return false
+""" + rr_old)
+else:
+    sys.exit("pemeriksa tekstur slider tidak cocok")
+if "private val lowTickDurationMs" not in s or "import android.os.VibrationEffect\n" not in s:
+    sys.exit("lowTickDurationMs/VibrationEffect tidak ada")
+s = s.rstrip("\n") + """
+
+// ingres: HAL getar POCO F4 GT tidak punya primitive (durasi LOW_TICK 0 ms), jadi tanpa jeda waktu
+// tekstur slider diputar hampir tiap frame. Di HAL seperti itu: satu getar tekstur halus tiap 10%
+// gerakan dan minimal 60 ms, sama dengan slider kecerahan QS.
+private const val INGRES_FALLBACK_STEP = 0.1f
+private const val INGRES_FALLBACK_MIN_MS = 60L
+private val INGRES_TEXTURE_TICK: VibrationEffect =
+    VibrationEffect.createPredefined(VibrationEffect.EFFECT_TEXTURE_TICK)
+"""
+open(p, "w").write(s)
+PY
+    then
+        info "Tambalan: getar slider volume lembut seperti slider kecerahan"
+    else
+        unpatch_slider_haptics
+        err "Getar slider: source SystemUI berubah, tambalan dilewati (ROM tetap bisa di-build)"
     fi
     return 0
 }
@@ -642,6 +710,7 @@ PY
 patch_source() {
     fix_dv_cfg
     fix_aod_fade
+    fix_slider_haptics
     fix_dolby_vision
     fix_gamekey
     fix_launcher3_bubble
