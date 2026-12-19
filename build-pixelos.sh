@@ -364,6 +364,7 @@ unpatch_source() {
     unpatch_spatial_audio
     unpatch_spatializer_engine
     unpatch_music_effect_output
+    unpatch_spatial_upmix
     unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -523,6 +524,46 @@ PY
     else
         unpatch_music_effect_output
         err "Efek musik global: AudioPolicyManager.cpp berubah, tambalan ganti lagu dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+# Track baru di audio spasial tanpa jeda di thread mixer. Mixer audio spasial 7.1.4, lagu stereo
+# perlu di-upmix. AudioMixer mencoba efek Downmix dua kali (float lalu int16) di thread mixer;
+# efek itu hanya bisa keluaran stereo jadi selalu gagal ("Downmix_Configure error: invalid
+# config"), baru jatuh ke ChannelMix. Tiap percobaan membuat efek lewat HAL (±13 ms), jadi thread
+# mixer audio spasial macet ±25 ms tepat saat lagu baru mulai, di atas proses Dolby. Mixer
+# non-stereo kini langsung memakai ChannelMix (hasil suara sama). Mixer stereo tetap seperti AOSP.
+AMIX=frameworks/av/media/libaudioprocessing/AudioMixer.cpp
+unpatch_spatial_upmix() {
+    git -C frameworks/av checkout -q -- "${AMIX#frameworks/av/}" 2>/dev/null || true
+}
+fix_spatial_upmix() {
+    [ -f "$AMIX" ] || return 0   # source belum disinkron
+    unpatch_spatial_upmix
+    if python3 - "$AMIX" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = ("    // DownmixerBufferProvider is only used for position masks.\n"
+       "    if (audio_channel_mask_get_representation(channelMask)\n"
+       "                == AUDIO_CHANNEL_REPRESENTATION_POSITION\n"
+       "            && DownmixerBufferProvider::isMultichannelCapable()) {\n")
+new = ("    // DownmixerBufferProvider is only used for position masks.\n"
+       "    // ingres: efek Downmix hanya keluaran stereo; di mixer non-stereo (audio spasial 7.1.4)\n"
+       "    // selalu gagal setelah dua kali membuat efek di thread mixer. Langsung ke ChannelMix.\n"
+       "    if (audio_channel_mask_get_representation(channelMask)\n"
+       "                == AUDIO_CHANNEL_REPRESENTATION_POSITION\n"
+       "            && mMixerChannelMask == AUDIO_CHANNEL_OUT_STEREO\n"
+       "            && DownmixerBufferProvider::isMultichannelCapable()) {\n")
+if s.count(old) != 1 or "ChannelMixBufferProvider" not in s:
+    sys.exit("prepareForDownmix tidak cocok")
+open(p, "w").write(s.replace(old, new))
+PY
+    then
+        info "Tambalan: lagu baru di audio spasial langsung ChannelMix (thread mixer tidak macet)"
+    else
+        unpatch_spatial_upmix
+        err "Upmix audio spasial: AudioMixer.cpp berubah, tambalan dilewati (ROM tetap bisa di-build)"
     fi
     return 0
 }
@@ -832,6 +873,7 @@ patch_source() {
     fix_spatial_audio
     fix_spatializer_engine
     fix_music_effect_output
+    fix_spatial_upmix
 }
 
 # ------------------------------------------------------------------ sync
