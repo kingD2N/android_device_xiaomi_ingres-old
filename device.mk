@@ -19,6 +19,13 @@ $(call inherit-product, vendor/xiaomi/ingres/ingres-vendor.mk)
 INGRES_ADDONS_ROM := los
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
+# ViPER4Android FX (equalizer pengganti Dolby). Efek libv4a_re didaftarkan di audio_effects.xml
+# oleh build-lunaris.sh (fix_viper). Pakai salah satu: ViPER atau Dolby, jangan keduanya menyala.
+ifneq ($(wildcard packages/apps/ViPER4AndroidFX/Android.bp),)
+PRODUCT_PACKAGES += \
+    ViPER4AndroidFX
+endif
+
 # Audio configs
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/mixer_paths_waipio_mtp.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_taro/mixer_paths_waipio_mtp.xml \
