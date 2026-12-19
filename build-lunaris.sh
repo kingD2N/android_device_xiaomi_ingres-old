@@ -286,7 +286,6 @@ unpatch_source() {
     unpatch_spatializer_engine
     unpatch_music_effect_output
     unpatch_spatial_upmix
-    unpatch_viper
     unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -511,60 +510,6 @@ PY
     else
         unpatch_spatial_upmix
         err "Upmix audio spasial: AudioMixer.cpp berubah, tambalan dilewati (ROM tetap bisa di-build)"
-    fi
-    return 0
-}
-# ViPER4Android FX (swiitch-OFF-Lab/packages_apps_ViPER4AndroidFX): equalizer pengganti Dolby.
-# Aplikasi + mesin libv4a_re (dibuild dari source) dipasang lewat device.mk; efeknya didaftarkan di
-# audio_effects.xml sm8450-common. Repo itu dipakai semua ROM, jadi entri hanya ditambah saat build
-# Lunaris. Pakai salah satu: ViPER atau Dolby, jangan keduanya menyala (suara diproses dua kali).
-VIPER_DIR=packages/apps/ViPER4AndroidFX
-VIPER_MARK="ViPER4Android FX (ingres)"
-unpatch_viper() {
-    local d
-    for d in $SPATIAL_CFG_DIRS; do
-        grep -q "$VIPER_MARK" "$d/audio_effects.xml" 2>/dev/null \
-            && git -C "$d" checkout -q -- audio_effects.xml 2>/dev/null
-    done
-    return 0
-}
-fix_viper() {
-    local d cfg=""
-    [ -f "$VIPER_DIR/Android.bp" ] || return 0   # repo ViPER belum disinkron
-    for d in $SPATIAL_CFG_DIRS; do
-        [ -f "$d/audio_effects.xml" ] && { cfg=$d; break; }
-    done
-    if [ -z "$cfg" ]; then
-        err "ViPER: audio_effects.xml sm8450-common tidak ditemukan, efek ViPER tidak didaftarkan"
-        return 0
-    fi
-    if python3 - "$VIPER_MARK" "$cfg/audio_effects.xml" <<'PY'
-import re, sys
-mark, path = sys.argv[1], sys.argv[2]
-s = open(path).read()
-if "libv4a_re" in s:
-    sys.exit(0)
-lib = re.search(r'^([ \t]*)</libraries>', s, re.M)
-fx = re.search(r'^([ \t]*)</effects>', s, re.M)
-if not lib or not fx:
-    sys.exit(f"{path}: </libraries> atau </effects> tidak ditemukan")
-li = lib.group(1) + '    '
-s = (s[:lib.start()]
-     + f'{li}<!-- {mark} -->\n{li}<library name="v4a_re" path="libv4a_re.so"/>\n'
-     + s[lib.start():])
-fx = re.search(r'^([ \t]*)</effects>', s, re.M)
-ei = fx.group(1) + '    '
-s = (s[:fx.start()]
-     + f'{ei}<!-- {mark} -->\n'
-     + f'{ei}<effect name="v4a_standard_re" library="v4a_re" uuid="90380da3-8536-4744-a6a3-5731970e640f"/>\n'
-     + s[fx.start():])
-open(path, 'w').write(s)
-PY
-    then
-        info "Tambalan: ViPER4Android FX terpasang (efek libv4a_re terdaftar; pakai ViPER atau Dolby, salah satu)"
-    else
-        err "ViPER: audio_effects.xml tidak dikenali, efek ViPER tidak didaftarkan"
-        unpatch_viper
     fi
     return 0
 }
@@ -1054,7 +999,6 @@ patch_source() {
     fix_spatializer_engine
     fix_music_effect_output
     fix_spatial_upmix
-    fix_viper
 }
 
 # ------------------------------------------------------------------ sync
