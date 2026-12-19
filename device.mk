@@ -28,6 +28,7 @@ PRODUCT_COPY_FILES += \
 # Overlay
 PRODUCT_PACKAGES += \
     SettingsProviderResIngres \
+    SettingsResIngres \
     WifiResIngres \
     FrameworksResIngres \
     SystemUIResIngres \

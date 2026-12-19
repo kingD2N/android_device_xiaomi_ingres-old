@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 kingD2N
+     SPDX-License-Identifier: Apache-2.0
+
+     Kartu spesifikasi di Setelan > Tentang ponsel > Versi Android (Lunaris). Bawaan Lunaris berisi
+     teks candaan ("ICorn 10 Pro Max", "Chicken Nuggets® 52", ...), diisi spesifikasi POCO F4 GT.
+-->
+<resources>
+    <string name="lunaris_device_message">POCO F4 GT</string>
+    <string name="lunaris_processor_code_message">Snapdragon® 8 Gen 1</string>
+    <string name="lunaris_battery_type_message">4700 mAh • 120W</string>
+    <string name="lunaris_screen_message">6.67\" AMOLED 120Hz</string>
+</resources>
