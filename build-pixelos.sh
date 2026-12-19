@@ -365,7 +365,6 @@ unpatch_source() {
     unpatch_spatializer_engine
     unpatch_music_effect_output
     unpatch_spatial_upmix
-    unpatch_dolby_playback
     unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -592,77 +591,6 @@ PY
     else
         unpatch_spatial_upmix
         err "Upmix audio spasial: AudioMixer.cpp berubah, tambalan dilewati (ROM tetap bisa di-build)"
-    fi
-    return 0
-}
-# Aplikasi Dolby (LunarisDolby) tidak menulis ulang semua setelan tiap ada pemutaran baru.
-# DolbyEffectService memanggil applySavedState() setiap AudioPlaybackCallback berubah (setiap
-# next lagu manual YT Music membuat AudioTrack baru), menulis ±30 parameter DAP (on/off, profil,
-# EQ, virtualizer...). Dengan audio spasial, tiap parameter membuat Dolby mengatur ulang mesin
-# spasialnya (updateSpatializerParams), terdengar seperti kaset rusak 1-2 detik. Lagu yang lanjut
-# otomatis memakai AudioTrack yang sama, jadi aman. Kini hanya ditulis ulang bila efek tidak lagi
-# sesuai setelan (on/off atau profil berbeda, atau kendali efek hilang).
-DOLBY_PB_REPO="hardware/dolby/LunarisDolby/src/org/lunaris/dolby/data/DolbyRepository.kt"
-DOLBY_PB_SVC="hardware/dolby/LunarisDolby/src/org/lunaris/dolby/service/DolbyEffectService.kt"
-unpatch_dolby_playback() {
-    local f
-    for f in "$DOLBY_PB_REPO" "$DOLBY_PB_SVC"; do
-        git -C hardware/dolby checkout -q -- "${f#hardware/dolby/}" 2>/dev/null || true
-    done
-}
-fix_dolby_playback() {
-    [ -f "$DOLBY_PB_REPO" ] && [ -f "$DOLBY_PB_SVC" ] || return 0   # bukan Dolby Lunaris
-    unpatch_dolby_playback
-    if python3 - "$DOLBY_PB_REPO" "$DOLBY_PB_SVC" <<'PY'
-import sys
-repo, svc = sys.argv[1], sys.argv[2]
-# Source Dolby memakai akhir baris CRLF: dibaca apa adanya, ditulis kembali dengan CRLF.
-def load(p):
-    t = open(p, newline="").read()
-    return t.replace("\r\n", "\n"), ("\r\n" if "\r\n" in t else "\n")
-def save(p, t, eol):
-    open(p, "w", newline="").write(t.replace("\n", eol))
-r, reol = load(repo)
-s, seol = load(svc)
-ra = "    fun applySavedState() {\n"
-rn = ("    /**\n"
-      "     * ingres: dipanggil tiap pemutaran berubah. Tidak menulis apa pun bila efek masih sesuai\n"
-      "     * setelan; menulis ulang ±30 parameter membuat audio spasial Dolby diatur ulang (next lagu).\n"
-      "     */\n"
-      "    fun applySavedStateIfChanged() {\n"
-      "        if (isReleased) return\n"
-      "        try {\n"
-      "            if (dolbyEffect.hasControl()) {\n"
-      "                val enabled = defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)\n"
-      "                val saved = readSavedProfile()\n"
-      "                if (dolbyEffect.dsOn == enabled &&\n"
-      "                    (!enabled || saved == null || dolbyEffect.profile == saved)) return\n"
-      "            }\n"
-      "        } catch (e: Exception) {\n"
-      "            DolbyConstants.dlog(TAG, \"Error checking saved state: ${e.message}\")\n"
-      "        }\n"
-      "        applySavedState()\n"
-      "    }\n"
-      "\n" + ra)
-sa = ("            if (isActive) {\n"
-      "                repository.applySavedState()\n"
-      "            }\n")
-sn = ("            if (isActive) {\n"
-      "                // ingres: tidak menulis ulang setelan Dolby tiap next lagu\n"
-      "                repository.applySavedStateIfChanged()\n"
-      "            }\n")
-ok = (r.count(ra) == 1 and "private fun readSavedProfile()" in r
-      and "isReleased" in r and s.count(sa) == 1 and "AudioPlaybackCallback" in s)
-if not ok:
-    sys.exit("DolbyRepository/DolbyEffectService tidak cocok")
-save(repo, r.replace(ra, rn), reol)
-save(svc, s.replace(sa, sn), seol)
-PY
-    then
-        info "Tambalan: aplikasi Dolby tidak menulis ulang setelan tiap next lagu (audio spasial mulus)"
-    else
-        unpatch_dolby_playback
-        err "Dolby next lagu: source aplikasi Dolby berubah, tambalan dilewati (ROM tetap bisa di-build)"
     fi
     return 0
 }
@@ -973,7 +901,6 @@ patch_source() {
     fix_spatializer_engine
     fix_music_effect_output
     fix_spatial_upmix
-    fix_dolby_playback
 }
 
 # ------------------------------------------------------------------ sync
