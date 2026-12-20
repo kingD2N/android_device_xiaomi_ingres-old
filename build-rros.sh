@@ -31,6 +31,7 @@
 #   INSTALLER_BLUR=0   dialog pemasang aplikasi tanpa blur (default: blur)
 #   GOOGLE_INSTALLER=1 pemasang aplikasi Google (default: PackageInstaller tampilan Lunaris)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
+#   SIGN_NEW=1         sengaja kunci tanda tangan baru (penjaga kunci; pengguna wajib clean flash)
 #   KERNEL66=1         kernel Linux 6.6 kingD2N (kernel, devicetree, modul vendor; kleaf) dibuild
 #                      di dalam source ROM. Berlaku saat sync (perintah 1/4): device ingres branch
 #                      rros-17.0-6.6 (stack sama dengan EvoX 6.6 yang sudah jalan), common
@@ -63,6 +64,56 @@ CMD="${1:-all}"
 ok()   { echo -e "\033[1;32m[OK]\033[0m $*"; }
 info() { echo -e "\033[1;34m[..]\033[0m $*"; }
 err()  { echo -e "\033[1;31m[GAGAL]\033[0m $*" >&2; }
+# Penjaga kunci tanda tangan (20/12/2026). Semua ROM ingres ditandatangani kunci yang sama
+# (~/.ingres-keys) supaya setiap update bisa di-dirty flash. Dulu folder kunci yang kosong (server
+# baru, backup belum dipulihkan) membuat skrip diam-diam membuat kunci BARU: ROM jadi bootloop kalau
+# di-dirty flash di atas build lama. Kini build berhenti SEBELUM sync bila kunci inti tidak ada, atau
+# kunci platform berbeda dari build sebelumnya di server ini (~/.ingres-sign-fp).
+#   SIGN_NEW=1 = sengaja memakai/membuat kunci baru (pengguna wajib clean flash)
+#   SIGN=0     = kunci bawaan ROM, penjaga tidak dipakai
+SIGN_GUARD_CORE="releasekey platform shared media networkstack"
+sign_fp() {   # sidik jari SHA-256 sertifikat
+    local f
+    f=$(openssl x509 -in "$1" -noout -fingerprint -sha256 2>/dev/null | sed 's/.*=//')
+    [ -n "$f" ] || f=$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)
+    echo "$f"
+}
+sign_guard() {
+    [ "${SIGN:-1}" = 0 ] && return 0
+    local dir="${KEYS_DIR:-$HOME/.ingres-keys}" rec="$HOME/.ingres-sign-fp" k miss="" fp old
+    for k in $SIGN_GUARD_CORE; do
+        { [ -s "$dir/$k.pk8" ] && [ -s "$dir/$k.x509.pem" ]; } || miss="$miss $k"
+    done
+    if [ "${SIGN_NEW:-0}" = 1 ]; then
+        rm -f "$rec"
+        info "Penjaga kunci: SIGN_NEW=1, kunci di $dir dipakai/dibuat sebagai kunci baru."
+        info "  Build ini TIDAK bisa di-dirty flash di atas build lama: pengguna wajib clean flash."
+        return 0
+    fi
+    if [ -n "$miss" ]; then
+        err "Penjaga kunci: kunci tanda tangan tidak ada di $dir (hilang:$miss)."
+        err "  Build dengan kunci baru TIDAK bisa di-dirty flash di atas build lama (bootloop)."
+        err "  Pulihkan folder kunci dari backup (menu k), lalu ulangi."
+        err "  Sengaja kunci baru (pengguna wajib clean flash): isi SIGN_NEW=1 di Pengaturan tambahan."
+        exit 1
+    fi
+    fp=$(sign_fp "$dir/platform.x509.pem")
+    old=$(cat "$rec" 2>/dev/null || true)
+    if [ -n "$old" ] && [ -n "$fp" ] && [ "$old" != "$fp" ]; then
+        err "Penjaga kunci: kunci platform di $dir BERBEDA dari build sebelumnya di server ini."
+        err "  sebelumnya: $old"
+        err "  sekarang  : $fp"
+        err "  Build ini tidak bisa di-dirty flash di atas build sebelumnya. Pulihkan kunci yang benar (menu k),"
+        err "  atau isi SIGN_NEW=1 di Pengaturan tambahan kalau memang sengaja ganti kunci."
+        exit 1
+    fi
+    if [ -z "$old" ]; then
+        [ -n "$fp" ] && echo "$fp" > "$rec"
+        ok "Penjaga kunci: kunci tanda tangan ada, sidik jari platform dicatat (${fp:0:23}...)"
+        return 0
+    fi
+    ok "Penjaga kunci: kunci tanda tangan sama dengan build sebelumnya (platform ${fp:0:23}...)"
+}
 
 # ---------------------------------------------------------------- status
 if [ "$CMD" = "status" ]; then
@@ -124,7 +175,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GLIMPSE='${GLIMPSE:-1}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' DAX_STOCK='${DAX_STOCK:-0}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' SPATIAL='${SPATIAL:-1}' KERNEL66='${KERNEL66:-0}' GPU_DRIVER='${GPU_DRIVER:-0}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' INSTALLER_BLUR='${INSTALLER_BLUR:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GLIMPSE='${GLIMPSE:-1}' GAMESPACE='${GAMESPACE:-0}' GAME_DASHBOARD='${GAME_DASHBOARD:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' DAX_STOCK='${DAX_STOCK:-0}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}' SPATIAL='${SPATIAL:-1}' KERNEL66='${KERNEL66:-0}' GPU_DRIVER='${GPU_DRIVER:-0}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -1533,13 +1584,13 @@ setup_signing() {
     mkdir -p "$SIGN_KEYS_DIR" && chmod 700 "$SIGN_KEYS_DIR"
     for k in $SIGN_KEY_NAMES; do
         [ -s "$SIGN_KEYS_DIR/$k.pk8" ] && [ -s "$SIGN_KEYS_DIR/$k.x509.pem" ] && continue
-        sign_make_key "$k" || { err "Gagal membuat kunci $k, ROM memakai kunci bawaan"; return 0; }
+        sign_make_key "$k" || { err "Gagal membuat kunci $k: build dihentikan supaya ROM tidak memakai kunci bawaan (tidak bisa dirty flash)"; exit 1; }
         made=$((made + 1))
     done
     chmod 600 "$SIGN_KEYS_DIR"/* 2>/dev/null || true
     priv=$(sign_priv_dir)
     if [ -z "$priv" ]; then
-        [ -f "$SIGN_DEVMK" ] || { err "Tanda tangan: $SIGN_DEVMK tidak ada, ROM memakai kunci bawaan"; return 0; }
+        [ -f "$SIGN_DEVMK" ] || { err "Tanda tangan: $SIGN_DEVMK tidak ada, build dihentikan (kunci bawaan tidak bisa dirty flash)"; exit 1; }
         priv=vendor/ingres-priv/keys; viadev=1
     fi
     rm -rf "$priv" && mkdir -p "$priv"
@@ -1760,9 +1811,9 @@ do_upload() {
 
 # ------------------------------------------------------------------ main
 case "$CMD" in
-    all)   check_tools; do_sync; do_build ;;
+    all)   check_tools; sign_guard; do_sync; do_build ;;
     sync)  check_tools; do_sync ;;
-    build) check_tools; do_build ;;
+    build) check_tools; sign_guard; do_build ;;
     upload) do_upload ;;
     cek66)
         kernel66_synced || { info "Source RROS di $SRC belum kernel 6.6 (pilih RROS + kernel 6.6 -> sync)"; exit 0; }
