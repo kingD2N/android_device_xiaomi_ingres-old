@@ -21,6 +21,7 @@
 #   GOOGLE_SETUP=1     tetap pasang Pixel/Google Setup (default: dibuang, crash di LOS 24)
 #   MAINTAINER=nama    nama maintainer di versi ROM & nama zip (default: kingD2N)
 #   SIGN=0             build test-keys (default: ditandatangani kunci pribadi di ~/.ingres-keys)
+#   SIGN_NEW=1         sengaja kunci tanda tangan baru (penjaga kunci; pengguna wajib clean flash)
 #   KEYS_DIR=folder    lokasi kunci pribadi (default: ~/.ingres-keys, BACKUP folder ini!)
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
@@ -47,6 +48,56 @@ CMD="${1:-all}"
 ok()   { echo -e "\033[1;32m[OK]\033[0m $*"; }
 info() { echo -e "\033[1;34m[..]\033[0m $*"; }
 err()  { echo -e "\033[1;31m[GAGAL]\033[0m $*" >&2; }
+# Penjaga kunci tanda tangan (20/12/2026). Semua ROM ingres ditandatangani kunci yang sama
+# (~/.ingres-keys) supaya setiap update bisa di-dirty flash. Dulu folder kunci yang kosong (server
+# baru, backup belum dipulihkan) membuat skrip diam-diam membuat kunci BARU: ROM jadi bootloop kalau
+# di-dirty flash di atas build lama. Kini build berhenti SEBELUM sync bila kunci inti tidak ada, atau
+# kunci platform berbeda dari build sebelumnya di server ini (~/.ingres-sign-fp).
+#   SIGN_NEW=1 = sengaja memakai/membuat kunci baru (pengguna wajib clean flash)
+#   SIGN=0     = kunci bawaan ROM, penjaga tidak dipakai
+SIGN_GUARD_CORE="releasekey platform shared media networkstack"
+sign_fp() {   # sidik jari SHA-256 sertifikat
+    local f
+    f=$(openssl x509 -in "$1" -noout -fingerprint -sha256 2>/dev/null | sed 's/.*=//')
+    [ -n "$f" ] || f=$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)
+    echo "$f"
+}
+sign_guard() {
+    [ "${SIGN:-1}" = 0 ] && return 0
+    local dir="${KEYS_DIR:-$HOME/.ingres-keys}" rec="$HOME/.ingres-sign-fp" k miss="" fp old
+    for k in $SIGN_GUARD_CORE; do
+        { [ -s "$dir/$k.pk8" ] && [ -s "$dir/$k.x509.pem" ]; } || miss="$miss $k"
+    done
+    if [ "${SIGN_NEW:-0}" = 1 ]; then
+        rm -f "$rec"
+        info "Penjaga kunci: SIGN_NEW=1, kunci di $dir dipakai/dibuat sebagai kunci baru."
+        info "  Build ini TIDAK bisa di-dirty flash di atas build lama: pengguna wajib clean flash."
+        return 0
+    fi
+    if [ -n "$miss" ]; then
+        err "Penjaga kunci: kunci tanda tangan tidak ada di $dir (hilang:$miss)."
+        err "  Build dengan kunci baru TIDAK bisa di-dirty flash di atas build lama (bootloop)."
+        err "  Pulihkan folder kunci dari backup (menu k), lalu ulangi."
+        err "  Sengaja kunci baru (pengguna wajib clean flash): isi SIGN_NEW=1 di Pengaturan tambahan."
+        exit 1
+    fi
+    fp=$(sign_fp "$dir/platform.x509.pem")
+    old=$(cat "$rec" 2>/dev/null || true)
+    if [ -n "$old" ] && [ -n "$fp" ] && [ "$old" != "$fp" ]; then
+        err "Penjaga kunci: kunci platform di $dir BERBEDA dari build sebelumnya di server ini."
+        err "  sebelumnya: $old"
+        err "  sekarang  : $fp"
+        err "  Build ini tidak bisa di-dirty flash di atas build sebelumnya. Pulihkan kunci yang benar (menu k),"
+        err "  atau isi SIGN_NEW=1 di Pengaturan tambahan kalau memang sengaja ganti kunci."
+        exit 1
+    fi
+    if [ -z "$old" ]; then
+        [ -n "$fp" ] && echo "$fp" > "$rec"
+        ok "Penjaga kunci: kunci tanda tangan ada, sidik jari platform dicatat (${fp:0:23}...)"
+        return 0
+    fi
+    ok "Penjaga kunci: kunci tanda tangan sama dengan build sebelumnya (platform ${fp:0:23}...)"
+}
 # Awal skrip: zip di folder hasil yang lebih tua dari ini berasal dari build sebelumnya.
 HASIL_T0=$(date +%s)
 # Zip terbaru dari daftar "ls -t": jam file paling baru; kalau jamnya sama (zip tanggal lama
@@ -132,7 +183,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' MAINTAINER='${MAINTAINER:-kingD2N}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' MAINTAINER='${MAINTAINER:-kingD2N}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -1006,10 +1057,10 @@ setup_signing() {
         return 0
     fi
     if ! grep -rqs 'lineage-priv/keys/keys.mk' vendor/lineage/; then
-        err "vendor/lineage tidak membaca vendor/lineage-priv/keys/keys.mk, ROM tetap test-keys"
-        return 0
+        err "vendor/lineage tidak membaca vendor/lineage-priv/keys/keys.mk, build dihentikan (test-keys tidak bisa dirty flash)"
+        exit 1
     fi
-    [ -x development/tools/make_key ] || { err "development/tools/make_key tidak ada, ROM tetap test-keys"; return 0; }
+    [ -x development/tools/make_key ] || { err "development/tools/make_key tidak ada, build dihentikan (test-keys tidak bisa dirty flash)"; exit 1; }
     mkdir -p "$KEYS_DIR" && chmod 700 "$KEYS_DIR"
     for k in $KEY_NAMES; do
         [ -f "$KEYS_DIR/$k.pk8" ] && [ -f "$KEYS_DIR/$k.x509.pem" ] && continue
@@ -1019,8 +1070,8 @@ setup_signing() {
         # dari dalam folder kunci dengan nama kunci saja.
         (cd "$KEYS_DIR" && echo | "$SRC/development/tools/make_key" "$k" "$KEY_SUBJECT") >/dev/null 2>&1
         if ! [ -s "$KEYS_DIR/$k.pk8" ] || ! [ -s "$KEYS_DIR/$k.x509.pem" ]; then
-            err "Gagal membuat kunci $k, ROM tetap test-keys"
-            return 0
+            err "Gagal membuat kunci $k, build dihentikan (test-keys tidak bisa dirty flash)"
+            exit 1
         fi
         made=$((made+1))
     done
@@ -1216,9 +1267,9 @@ do_upload() {
 
 # ------------------------------------------------------------------ main
 case "$CMD" in
-    all)   check_tools; do_sync; do_build ;;
+    all)   check_tools; sign_guard; do_sync; do_build ;;
     sync)  check_tools; do_sync ;;
-    build) check_tools; do_build ;;
+    build) check_tools; sign_guard; do_build ;;
     upload) do_upload ;;
     reset-ingres)
         cd "$SRC" 2>/dev/null || { err "Folder $SRC tidak ada"; exit 1; }
