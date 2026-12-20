@@ -286,6 +286,7 @@ unpatch_source() {
     unpatch_spatializer_engine
     unpatch_music_effect_output
     unpatch_spatial_upmix
+    unpatch_dolby_spatial_switch
     unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -510,6 +511,126 @@ PY
     else
         unpatch_spatial_upmix
         err "Upmix audio spasial: AudioMixer.cpp berubah, tambalan dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+# Sakelar Audio Spasial (Setelan > Suara > Audio Spasial: Speaker ponsel, Headphone berkabel, dan
+# sakelar di detail perangkat Bluetooth) dipakai sebagai pemilih profil Dolby. Audio spasial stereo
+# dimatikan (ro.audio.stereo_spatialization_enabled=false, bunyi kaset rusak saat next lagu), jadi
+# sakelar ini tidak terasa untuk lagu stereo. Aplikasi Dolby (DolbyEffectService) kini mengikuti
+# status audio spasial perangkat keluaran yang aktif: ON = profil Dynamic + bass penuh, OFF = profil
+# Music (profil dax-default.xml). Hanya saat status berubah (sakelar digeser atau ganti keluaran),
+# jadi pilihan profil manual di aplikasi Dolby tetap dipakai sampai sakelar/keluaran berubah.
+DOLBY_SW_SVC="hardware/dolby/LunarisDolby/src/org/lunaris/dolby/service/DolbyEffectService.kt"
+unpatch_dolby_spatial_switch() {
+    git -C hardware/dolby checkout -q -- "${DOLBY_SW_SVC#hardware/dolby/}" 2>/dev/null || true
+}
+fix_dolby_spatial_switch() {
+    [ -f "$DOLBY_SW_SVC" ] || return 0   # bukan Dolby Lunaris
+    unpatch_dolby_spatial_switch
+    if python3 - "$DOLBY_SW_SVC" <<'PY'
+import sys
+p = sys.argv[1]
+# Source Dolby memakai akhir baris CRLF: dibaca apa adanya, ditulis kembali dengan akhir baris asli.
+raw = open(p, newline="").read()
+eol = "\r\n" if "\r\n" in raw else "\n"
+s = raw.replace("\r\n", "\n")
+if "syncSpatialProfile" in s:
+    sys.exit(0)
+edits = [
+    ("import android.media.AudioPlaybackConfiguration\n",
+     "import android.media.AudioPlaybackConfiguration\n"
+     "import android.media.Spatializer\n"),
+    ("    private var previousActiveDevice: AudioDeviceInfo? = null\n",
+     "    private var previousActiveDevice: AudioDeviceInfo? = null\n"
+     "\n"
+     "    // ingres: sakelar Audio Spasial (Setelan > Suara) dipakai sebagai pemilih profil Dolby.\n"
+     "    // Audio spasial stereo dimatikan (kaset rusak saat next lagu), jadi sakelar ini kini memilih\n"
+     "    // profil: ON = Dynamic + bass penuh, OFF = Music. Hanya saat status berubah.\n"
+     "    private val spatialPrefs: SharedPreferences by lazy {\n"
+     "        getSharedPreferences(\"ingres_spatial_switch\", Context.MODE_PRIVATE)\n"
+     "    }\n"
+     "    private var spatializer: Spatializer? = null\n"
+     "    private val spatialSyncRunnable = Runnable { syncSpatialProfile() }\n"
+     "    private val spatialListener = object : Spatializer.OnSpatializerStateChangedListener {\n"
+     "        override fun onSpatializerEnabledChanged(spat: Spatializer, enabled: Boolean) {\n"
+     "            scheduleSpatialSync()\n"
+     "        }\n"
+     "\n"
+     "        override fun onSpatializerAvailableChanged(spat: Spatializer, available: Boolean) {\n"
+     "            scheduleSpatialSync()\n"
+     "        }\n"
+     "    }\n"),
+    ("        audioManager.registerAudioPlaybackCallback(playbackCallback, handler)\n",
+     "        audioManager.registerAudioPlaybackCallback(playbackCallback, handler)\n"
+     "        try {\n"
+     "            spatializer = audioManager.spatializer.also {\n"
+     "                it.addOnSpatializerStateChangedListener(mainExecutor, spatialListener)\n"
+     "            }\n"
+     "            scheduleSpatialSync()\n"
+     "        } catch (e: Exception) {\n"
+     "            Log.w(TAG, \"Audio Spasial tidak tersedia untuk profil Dolby\", e)\n"
+     "        }\n"),
+    ("    private fun getCurrentOutputDevice(): AudioDeviceInfo? {\n",
+     "    private fun scheduleSpatialSync() {\n"
+     "        handler.removeCallbacks(spatialSyncRunnable)\n"
+     "        handler.postDelayed(spatialSyncRunnable, SPATIAL_SYNC_DELAY_MS)\n"
+     "    }\n"
+     "\n"
+     "    private fun syncSpatialProfile() {\n"
+     "        val spat = spatializer ?: return\n"
+     "        val on = try {\n"
+     "            if (spat.immersiveAudioLevel == Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE) return\n"
+     "            spat.isEnabled && spat.isAvailable\n"
+     "        } catch (e: Exception) {\n"
+     "            Log.w(TAG, \"Gagal membaca status Audio Spasial\", e)\n"
+     "            return\n"
+     "        }\n"
+     "        val state = if (on) 1 else 0\n"
+     "        if (spatialPrefs.getInt(KEY_SPATIAL_STATE, -1) == state) return\n"
+     "        try {\n"
+     "            if (on) {\n"
+     "                repository.setCurrentProfile(PROFILE_DYNAMIC)\n"
+     "                repository.setBassLevel(PROFILE_DYNAMIC, FULL_BASS_LEVEL)\n"
+     "            } else {\n"
+     "                repository.setCurrentProfile(PROFILE_MUSIC)\n"
+     "            }\n"
+     "            repository.applySavedState()\n"
+     "            spatialPrefs.edit().putInt(KEY_SPATIAL_STATE, state).apply()\n"
+     "            Log.i(TAG, if (on) \"Audio Spasial ON: profil Dynamic + bass penuh\"\n"
+     "                else \"Audio Spasial OFF: profil Music\")\n"
+     "        } catch (e: Exception) {\n"
+     "            Log.w(TAG, \"Gagal mengatur profil Dolby dari Audio Spasial\", e)\n"
+     "        }\n"
+     "    }\n"
+     "\n"
+     "    private fun getCurrentOutputDevice(): AudioDeviceInfo? {\n"),
+    ("        audioManager.unregisterAudioPlaybackCallback(playbackCallback)\n",
+     "        audioManager.unregisterAudioPlaybackCallback(playbackCallback)\n"
+     "        try {\n"
+     "            spatializer?.removeOnSpatializerStateChangedListener(spatialListener)\n"
+     "        } catch (e: Exception) {\n"
+     "            Log.w(TAG, \"Gagal melepas listener Audio Spasial\", e)\n"
+     "        }\n"),
+    ("        private const val TAG = \"DolbyEffectService\"\n",
+     "        private const val TAG = \"DolbyEffectService\"\n"
+     "        private const val KEY_SPATIAL_STATE = \"spatial_state\"\n"
+     "        private const val SPATIAL_SYNC_DELAY_MS = 800L\n"
+     "        private const val PROFILE_DYNAMIC = 0\n"
+     "        private const val PROFILE_MUSIC = 2\n"
+     "        private const val FULL_BASS_LEVEL = 100\n"),
+]
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit("DolbyEffectService tidak cocok: " + old.strip())
+    s = s.replace(old, new)
+open(p, "w", newline="").write(s.replace("\n", eol))
+PY
+    then
+        info "Tambalan: sakelar Audio Spasial memilih profil Dolby (ON Dynamic + bass penuh, OFF Music)"
+    else
+        unpatch_dolby_spatial_switch
+        err "Sakelar Audio Spasial: source aplikasi Dolby berubah, tambalan dilewati (ROM tetap bisa di-build)"
     fi
     return 0
 }
@@ -999,6 +1120,7 @@ patch_source() {
     fix_spatializer_engine
     fix_music_effect_output
     fix_spatial_upmix
+    fix_dolby_spatial_switch
 }
 
 # ------------------------------------------------------------------ sync
