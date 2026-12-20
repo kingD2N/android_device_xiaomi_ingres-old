@@ -40,4 +40,8 @@ TARGET_SCREEN_DENSITY := 395
 INGRES_ADDONS_ROM := los
 # Ingres Parts
 INGRES_ADDONS_PARTS := true
+# JamesDSP tanpa Dolby (bawaan Lunaris, lihat device.mk): SELinux HAL audio untuk JIT Liveprog
+ifeq ($(wildcard hardware/dolby/dolby.mk),)
+INGRES_ADDONS_JAMESDSP := true
+endif
 -include vendor/ingres/addons/BoardConfigAddons.mk

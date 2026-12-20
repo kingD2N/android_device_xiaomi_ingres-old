@@ -27,9 +27,12 @@
 #   SIGN_NEW=1         sengaja kunci tanda tangan baru (penjaga kunci; pengguna wajib clean flash)
 #   GBOARD_STOCK=1    Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
-#   DOLBY_A17=0       Dolby Ghosuto 16 (bawaan asli Lunaris, audio spasial stereo mati). Default:
-#                     Dolby ROM A17 (Gurinbone sony-A17-test + aplikasi dari DolbyUI) dengan audio
-#                     spasial stereo, seperti RROS/EvoX/LOS24. Berlaku saat sync
+#   DOLBY=1           pakai Dolby (Atmos + Audio Spasial). Bawaan (DOLBY=0): JamesDSP saja, tanpa
+#                     Dolby dan tanpa Audio Spasial (Dolby DAP crash di Lunaris A16, 21/12/2026).
+#                     Berlaku saat sync
+#   DOLBY_A17=0       (dengan DOLBY=1) Dolby Ghosuto 16 (bawaan asli Lunaris, audio spasial stereo
+#                     mati). Default: Dolby ROM A17 (Gurinbone sony-A17-test + aplikasi dari DolbyUI)
+#                     dengan audio spasial stereo, seperti RROS/EvoX/LOS24. Berlaku saat sync
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -189,7 +192,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' DOLBY_A17='${DOLBY_A17:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' DOLBY='${DOLBY:-0}' DOLBY_A17='${DOLBY_A17:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -348,6 +351,7 @@ unpatch_source() {
     unpatch_slider_haptics
     unpatch_gamespace
     unpatch_dolby_entries
+    unpatch_jamesdsp
     unpatch_signing
     git -C hardware/qcom-caf/sm8450/display checkout -q -- composer/hwc_display.cpp 2>/dev/null || true
     git -C vendor/xiaomi/gamekey checkout -q -- third_party/rust 2>/dev/null || true
@@ -724,6 +728,99 @@ fix_dolby_a17_sepolicy() {
         err "Dolby A17: platform_app_36 masih ada di sepolicy hardware/dolby (build akan gagal)"
     else
         info "Tambalan: sepolicy Dolby A17 tanpa platform_app_36 (domain Android 17), $n file"
+    fi
+    return 0
+}
+# JamesDSP (bawaan Lunaris sejak 21/12/2026, DOLBY=0): hardware/dolby tidak disinkron, device.mk
+# memasang JamesDSP (vendor/JamesDSP) tanpa Dolby dan tanpa Audio Spasial.
+# - audio_effects.xml sm8450-common: entri Dolby (libswdap/libdlbvol tidak ada) dibuang, supaya
+#   tidak ada efek musik Dolby yang gagal dibuat di setiap lagu.
+# - Aplikasi JamesDSP (APK prebuilt): ikon di layar aplikasi disembunyikan (dibuka dari Ingres Parts >
+#   Fitur lain): kategori LAUNCHER di AndroidManifest diganti nama dengan panjang sama. File preset
+#   ingres (convolver Dolby Surround, DDC MONSTER DNA) ditanam sebagai aset; JamesDSP menyalinnya
+#   sendiri ke foldernya setiap dibuka bila belum ada. Build menandatangani ulang APK (platform).
+JDSP_APK=vendor/JamesDSP/proprietary/system/app/JamesDSPManager/JamesDSPManagerThePBone.apk
+JDSP_ASSETS=device/xiaomi/ingres/configs/jamesdsp/assets
+JDSP_FX_MARK="ingres: Dolby dibuang (JamesDSP)"
+unpatch_jamesdsp() {
+    local d
+    [ -f "$JDSP_APK" ] && git -C vendor/JamesDSP checkout -q -- "${JDSP_APK#vendor/JamesDSP/}" 2>/dev/null
+    rm -f "$JDSP_APK.tmp"
+    for d in $SPATIAL_CFG_DIRS; do
+        grep -qs "$JDSP_FX_MARK" "$d/audio_effects.xml" \
+            && git -C "$d" checkout -q -- audio_effects.xml 2>/dev/null
+    done
+    return 0
+}
+fix_jamesdsp() {
+    unpatch_jamesdsp
+    [ -f hardware/dolby/dolby.mk ] && return 0     # mode Dolby (DOLBY=1)
+    [ -f "$JDSP_APK" ] || { err "JamesDSP: vendor/JamesDSP belum disinkron, dilewati"; return 0; }
+    local d fx=""
+    for d in $SPATIAL_CFG_DIRS; do
+        [ -f "$d/audio_effects.xml" ] && { fx="$d/audio_effects.xml"; break; }
+    done
+    if [ -n "$fx" ] && python3 - "$fx" "$JDSP_FX_MARK" <<'PY'
+import re
+import sys
+import xml.dom.minidom
+
+p, mark = sys.argv[1], sys.argv[2]
+s = open(p).read()
+n = len(re.findall(r"<!--\s*DOLBY[^>]*-->", s))
+s = re.sub(r"[ \t]*<!--\s*DOLBY DAP[^>]*-->.*?<!--\s*DOLBY END\s*-->[ \t]*\n", "", s, flags=re.S)
+s = re.sub(r"[^\n]*<!--\s*DOLBY ADD\s*-->[^\n]*\n", "", s)
+if n == 0 or re.search(r"libswdap|libdlbvol|dlb_music_listener", s):
+    sys.exit("entri Dolby di audio_effects.xml tidak dikenali")
+s = s.replace("<libraries>", "<!-- %s -->\n    <libraries>" % mark, 1)
+xml.dom.minidom.parseString(s.encode())
+open(p, "w").write(s)
+PY
+    then
+        info "Tambalan: entri Dolby dibuang dari ${fx#device/xiaomi/} (JamesDSP)"
+    else
+        err "JamesDSP: entri Dolby di audio_effects.xml tidak bisa dibuang (efek Dolby gagal dibuat, suara tetap jalan)"
+    fi
+    if [ -d "$JDSP_ASSETS" ] && python3 - "$JDSP_APK" "$JDSP_ASSETS" <<'PY'
+import os
+import sys
+import zipfile
+
+apk, assets = sys.argv[1], sys.argv[2]
+OLD = "android.intent.category.LAUNCHER".encode("utf-16-le")
+NEW = "android.intent.category.NOLAUNCH".encode("utf-16-le")  # panjang sama: string pool tetap
+src = zipfile.ZipFile(apk)
+man = src.read("AndroidManifest.xml")
+if man.count(OLD) != 1:
+    sys.exit("AndroidManifest JamesDSP tidak dikenali (kategori LAUNCHER)")
+man = man.replace(OLD, NEW)
+extra = {}
+for root, _, files in os.walk(assets):
+    for f in sorted(files):
+        full = os.path.join(root, f)
+        extra["assets/" + os.path.relpath(full, assets).replace(os.sep, "/")] = open(full, "rb").read()
+tmp = apk + ".tmp"
+with zipfile.ZipFile(tmp, "w") as out:
+    for info in src.infolist():
+        if info.filename in extra:
+            continue
+        data = man if info.filename == "AndroidManifest.xml" else src.read(info)
+        zi = zipfile.ZipInfo(info.filename, info.date_time)
+        zi.compress_type = info.compress_type        # .so tetap tidak dikompres (extractNativeLibs=false)
+        zi.external_attr = info.external_attr
+        out.writestr(zi, data)
+    for name, data in extra.items():
+        zi = zipfile.ZipInfo(name, (2026, 11, 1, 22, 20, 0))
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        out.writestr(zi, data)
+src.close()
+os.replace(tmp, apk)
+PY
+    then
+        info "Tambalan: JamesDSP tanpa ikon di layar aplikasi (buka dari Ingres Parts) + file preset ingres"
+    else
+        err "JamesDSP: APK tidak bisa ditambal (ikon tetap muncul di layar aplikasi)"
+        unpatch_jamesdsp
     fi
     return 0
 }
@@ -1215,6 +1312,7 @@ patch_source() {
     fix_spatial_upmix
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
+    fix_jamesdsp
 }
 
 # ------------------------------------------------------------------ sync
@@ -1223,6 +1321,24 @@ patch_source() {
 # tanpa kaset rusak (diuji 20/12/2026). device.mk mengenali mode ini dari adanya DolbyUI.
 # DOLBY_A17=0: local manifest tetap Ghosuto 16 dan DolbyUI dibuang oleh repo sync.
 set_dolby_manifest() {   # set_dolby_manifest <lunaris.xml>
+    if [ "${DOLBY:-0}" != 1 ]; then
+        python3 - "$1" <<'PY' || return 1
+import re
+import sys
+import xml.dom.minidom
+
+p = sys.argv[1]
+s = open(p).read()
+pat = re.compile(r'^[ \t]*<project path="hardware/dolby"[^>]*/>\n', re.M)
+if len(pat.findall(s)) != 1:
+    sys.exit("baris hardware/dolby di local manifest tidak dikenali")
+s = pat.sub(lambda m: '  <!-- JamesDSP (bawaan): tanpa Dolby dan Audio Spasial. DOLBY=1 = pakai Dolby -->\n', s)
+xml.dom.minidom.parseString(s.encode())
+open(p, "w").write(s)
+PY
+        info "JamesDSP: Dolby dan Audio Spasial tidak dipasang (DOLBY=1 = pakai Dolby)"
+        return 0
+    fi
     if [ "${DOLBY_A17:-1}" != 1 ]; then
         info "DOLBY_A17=0: Dolby Ghosuto 16 (bawaan asli Lunaris), audio spasial stereo mati"
         return 0
@@ -1282,7 +1398,7 @@ do_sync() {
         [ -e "$f" ] && [ "$(basename "$f")" != lunaris.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
     curl -fsSL -o .repo/local_manifests/lunaris.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
-    set_dolby_manifest .repo/local_manifests/lunaris.xml || { err "Gagal memasang Dolby A17 di local manifest"; exit 1; }
+    set_dolby_manifest .repo/local_manifests/lunaris.xml || { err "Gagal mengatur Dolby/JamesDSP di local manifest"; exit 1; }
 
     # sisa percobaan lama: folder ingres/xiaomi yang bukan hasil repo ini bikin
     # "unsupported checkout state" dan Android.bp lama (vendor common salah versi)
@@ -1298,7 +1414,7 @@ do_sync() {
     # lama dibuat ulang dulu supaya sync tidak gagal "is different in" (objek git tetap dipakai).
     local want_dolby=Ghosuto/hardware_dolby
     [ "${DOLBY_A17:-1}" = 1 ] && want_dolby=Gurinbone/hardware_dolby
-    if [ -d .repo/projects/hardware/dolby.git ] \
+    if [ "${DOLBY:-0}" = 1 ] && [ -d .repo/projects/hardware/dolby.git ] \
         && ! git --git-dir=.repo/projects/hardware/dolby.git config --get-regexp '^remote\..*\.url$' 2>/dev/null | grep -q "$want_dolby"; then
         info "Dolby berganti ke $want_dolby"
         reset_project hardware/dolby

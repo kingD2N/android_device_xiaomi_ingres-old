@@ -17,14 +17,27 @@ $(call inherit-product, vendor/xiaomi/ingres/ingres-vendor.mk)
 # Paket tambahan: GameKeys, LED, Dolby Lunaris, JamesDSP, MIUI Camera
 # (vendor/ingres/addons, lihat local manifest)
 INGRES_ADDONS_ROM := los
+# JamesDSP (bawaan Lunaris sejak 21/12/2026, DOLBY=0 di build-lunaris.sh): hardware/dolby tidak
+# disinkron, jadi Dolby dan Audio Spasial tidak dipasang. Dolby DAP crash (SIGILL libswdap) setiap
+# menyala di Lunaris A16. JamesDSP dibuka dari Ingres Parts > Fitur lain (ikonnya disembunyikan).
+ifeq ($(wildcard hardware/dolby/dolby.mk),)
+INGRES_ADDONS_DOLBY := false
+INGRES_ADDONS_JAMESDSP := true
+endif
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
-# Dolby. Bawaan: Dolby ROM A17 = hardware/dolby Gurinbone sony-A17-test tanpa aplikasi +
+# Audio. Bawaan: JamesDSP (lihat atas). Preset suara ingres (backup JamesDSP kingD2N 01/11/2026:
+# bass, convolver Dolby Surround, DDC MONSTER DNA, Liveprog Gemini 8 band, postgain 8 dB) dipasang
+# dari Ingres Parts > Fitur lain > Pasang preset suara ingres.
+# DOLBY=1 saat sync: Dolby ROM A17 = hardware/dolby Gurinbone sony-A17-test tanpa aplikasi +
 # LunarisDolby dari packages/apps/DolbyUI, sama dengan RROS, EvoX dan LOS24 (sm8450-common
-# lineage-24.0). DOLBY_A17=0 saat sync (build-lunaris.sh): Dolby Ghosuto 16 (aplikasi LunarisDolby
-# ada di dalamnya). Database DMS dibuang sekali saat Dolby berganti (dirty flash): database Dolby
-# yang lain membuat DMS crash, tanpa suara (configs/dolby/init.ingres.dolby-*.rc).
-ifneq ($(wildcard packages/apps/DolbyUI/LunarisDolby/Android.bp),)
+# lineage-24.0). DOLBY=1 DOLBY_A17=0: Dolby Ghosuto 16 (aplikasi LunarisDolby ada di dalamnya).
+# Database DMS dibuang sekali saat Dolby berganti (dirty flash): database Dolby yang lain membuat
+# DMS crash, tanpa suara (configs/dolby/init.ingres.dolby-*.rc).
+ifeq ($(wildcard hardware/dolby/dolby.mk),)
+PRODUCT_COPY_FILES += \
+    device/xiaomi/ingres/configs/jamesdsp/ingres-preset.tar:$(TARGET_COPY_OUT_PRODUCT)/etc/jamesdsp/ingres-preset.tar
+else ifneq ($(wildcard packages/apps/DolbyUI/LunarisDolby/Android.bp),)
 PRODUCT_PACKAGES += \
     LunarisDolby
 PRODUCT_COPY_FILES += \
