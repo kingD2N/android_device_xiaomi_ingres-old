@@ -1296,6 +1296,9 @@ PY
 }
 
 patch_source() {
+    # audio_effects.xml dipakai bersama audio spasial (Dolby) dan JamesDSP: kembalikan dulu
+    # tambalan JamesDSP sebelum audio spasial menambal, supaya berganti mode tidak saling hapus.
+    unpatch_jamesdsp
     fix_dv_cfg
     fix_aod_fade
     fix_slider_haptics
