@@ -19,6 +19,33 @@ $(call inherit-product, vendor/xiaomi/ingres/ingres-vendor.mk)
 INGRES_ADDONS_ROM := los
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
+# Dolby. Bawaan: hardware/dolby Ghosuto 16 (aplikasi LunarisDolby ada di dalamnya).
+# Uji Dolby ROM A17 (DOLBY_A17=1 saat sync, build-lunaris.sh): hardware/dolby Gurinbone
+# sony-A17-test tanpa aplikasi + LunarisDolby dari packages/apps/DolbyUI, sama dengan RROS,
+# EvoX dan LOS24 (sm8450-common lineage-24.0).
+ifneq ($(wildcard packages/apps/DolbyUI/LunarisDolby/Android.bp),)
+PRODUCT_PACKAGES += \
+    LunarisDolby
+# Audio spasial juga untuk konten stereo, seperti ROM A17 (dolby.mk Gurinbone menyetelnya di
+# system_ext; vendor menimpa system_ext, jadi di sini juga true). Properti Dolby bawaan Ghosuto
+# yang tidak disetel Gurinbone ikut dipasang supaya Lunaris melihat Dolby seperti biasa. DAP tidak
+# dikunci bypass saat volume sangat kecil (sama dengan sm8450-common lineage-24.0).
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.audio.stereo_spatialization_enabled=true \
+    ro.vendor.audio.dolby.dax.support=true \
+    ro.vendor.audio.dolby.surround.enable=true \
+    ro.vendor.dolby.dap_bypassed_on_tiny_volume=0
+else
+# Dolby Ghosuto: audio spasial stereo (musik, YouTube, game) sengaja tidak dinyalakan. Layanan
+# Dolby vendor (DMS) menerapkan ulang ±30 setelan setiap pemutar membuat track baru (next lagu
+# manual); lewat audio spasial stereo, mesin spasial Dolby ikut diatur ulang dan terdengar seperti
+# kaset rusak 1-2 detik (log 20/12/2026, juga saat aplikasi Dolby dimatikan). Konten multichannel
+# (5.1/7.1) tetap memakai audio spasial; sakelar Audio Spasial memilih profil Dolby
+# (fix_dolby_spatial_switch di build-lunaris.sh).
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.audio.stereo_spatialization_enabled=false
+endif
+
 # Audio configs
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/mixer_paths_waipio_mtp.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_taro/mixer_paths_waipio_mtp.xml \

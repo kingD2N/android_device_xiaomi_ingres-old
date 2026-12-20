@@ -12,10 +12,5 @@ persist.vendor.fingerprint.sensor_location=1080|1000|200|local:46309465455800551
 # inti kecil/frekuensi rendah sesudah pindah inti (nilai saran AOSP, dibaca effect HAL 7.0)
 audio.spatializer.effect.util_clamp_min=300
 
-# Audio spasial stereo (musik, YouTube, game) sengaja tidak dinyalakan. Dengan Dolby Ghosuto,
-# layanan Dolby vendor (DMS) menerapkan ulang ±30 setelan setiap pemutar membuat track baru
-# (next lagu manual); lewat audio spasial stereo, mesin spasial Dolby ikut diatur ulang dan
-# terdengar seperti kaset rusak 1-2 detik (log 20/12/2026, juga saat aplikasi Dolby dimatikan).
-# Konten multichannel (5.1/7.1) tetap memakai audio spasial; lagu stereo memakai Virtualizer
-# dan Stereo Widening di aplikasi Dolby.
-ro.audio.stereo_spatialization_enabled=false
+# Audio spasial stereo (ro.audio.stereo_spatialization_enabled): lihat device.mk, nilainya
+# bergantung pada Dolby yang dipakai (Ghosuto 16 atau uji Dolby ROM A17).

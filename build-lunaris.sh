@@ -26,6 +26,9 @@
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   GBOARD_STOCK=1    Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
+#   DOLBY_A17=1       uji Dolby ROM A17 (Gurinbone sony-A17-test + aplikasi dari DolbyUI) dengan
+#                     audio spasial stereo, seperti RROS/EvoX/LOS24. Berlaku saat sync; sync
+#                     tanpa ini kembali ke Dolby Ghosuto 16 (bawaan Lunaris)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -135,7 +138,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' DOLBY_A17='${DOLBY_A17:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -1124,6 +1127,32 @@ patch_source() {
 }
 
 # ------------------------------------------------------------------ sync
+# DOLBY_A17=1: hardware/dolby Gurinbone sony-A17-test + aplikasi LunarisDolby dari
+# packages/apps/DolbyUI (sama dengan RROS/EvoX/LOS24), untuk menguji audio spasial stereo
+# Dolby A17 di Lunaris. device.mk mengenali mode ini dari adanya DolbyUI. Tanpa DOLBY_A17
+# local manifest tetap Ghosuto 16 dan DolbyUI dibuang oleh repo sync.
+set_dolby_manifest() {   # set_dolby_manifest <lunaris.xml>
+    [ "${DOLBY_A17:-0}" = 1 ] || return 0
+    python3 - "$1" <<'PY' || return 1
+import re
+import sys
+import xml.dom.minidom
+
+p = sys.argv[1]
+s = open(p).read()
+pat = re.compile(r'^[ \t]*<project path="hardware/dolby"[^>]*/>\n', re.M)
+if len(pat.findall(s)) != 1 or 'path="packages/apps/DolbyUI"' in s:
+    sys.exit("baris hardware/dolby di local manifest tidak dikenali")
+new = ('  <!-- DOLBY_A17=1: Dolby ROM A17 (RROS/EvoX/LOS24) untuk uji audio spasial stereo -->\n'
+       '  <project path="hardware/dolby" name="Gurinbone/hardware_dolby" remote="gh" revision="sony-A17-test" />\n'
+       '  <project path="packages/apps/DolbyUI" name="kingD2N/packages_apps_DolbyUI" remote="gh" revision="main" />\n')
+s = pat.sub(lambda m: new, s)
+xml.dom.minidom.parseString(s.encode())
+open(p, "w").write(s)
+PY
+    info "DOLBY_A17=1: Dolby ROM A17 (Gurinbone sony-A17-test + DolbyUI), audio spasial stereo menyala"
+}
+
 do_sync() {
     # aturan server: maksimal 2 source ROM per akun (termasuk ROM ini)
     local other others="" n_other=0
@@ -1159,6 +1188,7 @@ do_sync() {
         [ -e "$f" ] && [ "$(basename "$f")" != lunaris.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
     curl -fsSL -o .repo/local_manifests/lunaris.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
+    set_dolby_manifest .repo/local_manifests/lunaris.xml || { err "Gagal memasang Dolby A17 di local manifest"; exit 1; }
 
     # sisa percobaan lama: folder ingres/xiaomi yang bukan hasil repo ini bikin
     # "unsupported checkout state" dan Android.bp lama (vendor common salah versi)
@@ -1170,6 +1200,15 @@ do_sync() {
     }
 
     unpatch_source
+    # hardware/dolby berganti repo (Ghosuto <-> Gurinbone, DOLBY_A17): checkout dan gitdir
+    # lama dibuat ulang dulu supaya sync tidak gagal "is different in" (objek git tetap dipakai).
+    local want_dolby=Ghosuto/hardware_dolby
+    [ "${DOLBY_A17:-0}" = 1 ] && want_dolby=Gurinbone/hardware_dolby
+    if [ -d .repo/projects/hardware/dolby.git ] \
+        && ! git --git-dir=.repo/projects/hardware/dolby.git config --get-regexp '^remote\..*\.url$' 2>/dev/null | grep -q "$want_dolby"; then
+        info "Dolby berganti ke $want_dolby"
+        reset_project hardware/dolby
+    fi
     local n rc synced=0 cfail d slog="$HOME/sync-lunaris.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
