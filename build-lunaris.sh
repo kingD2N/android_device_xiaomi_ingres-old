@@ -341,6 +341,7 @@ unpatch_source() {
     unpatch_music_effect_output
     unpatch_spatial_upmix
     unpatch_dolby_spatial_switch
+    unpatch_dolby_a17_sepolicy
     unpatch_gboard
     unpatch_dv_cfg
     unpatch_aod_fade
@@ -685,6 +686,35 @@ PY
     else
         unpatch_dolby_spatial_switch
         err "Sakelar Audio Spasial: source aplikasi Dolby berubah, tambalan dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+# Dolby ROM A17 (DOLBY_A17=1) di Lunaris A16: sepolicy hardware/dolby Gurinbone sony-A17-test juga
+# memberi izin ke platform_app_36, domain baru Android 17 untuk aplikasi platform bertarget SDK < 37.
+# Android 16 tidak punya domain itu -> checkpolicy gagal "unknown type platform_app_36" (log build
+# 20/12/2026). Baris platform_app_36 dibuang bila system/sepolicy ROM ini tidak mengenalnya; izin
+# yang sama untuk platform_app tetap ada (Dolby A16 memakai domain itu).
+DOLBY_SEP_DIR=hardware/dolby/sepolicy
+unpatch_dolby_a17_sepolicy() {
+    [ -d "$DOLBY_SEP_DIR" ] || return 0
+    grep -rqs 'ingres: platform_app_36' "$DOLBY_SEP_DIR" \
+        && git -C hardware/dolby checkout -q -- sepolicy 2>/dev/null
+    return 0
+}
+fix_dolby_a17_sepolicy() {
+    unpatch_dolby_a17_sepolicy
+    [ -d "$DOLBY_SEP_DIR" ] || return 0
+    grep -rqsw platform_app_36 "$DOLBY_SEP_DIR" || return 0
+    grep -rqsw platform_app_36 system/sepolicy/public system/sepolicy/private && return 0
+    local f n=0
+    while IFS= read -r f; do
+        sed -i 's|^\([^#]*\bplatform_app_36\b.*\)$|# ingres: platform_app_36 tidak ada di Android 16: \1|' "$f"
+        n=$((n + 1))
+    done < <(grep -rlw platform_app_36 "$DOLBY_SEP_DIR" --include='*.te')
+    if grep -rhv '^#' "$DOLBY_SEP_DIR" --include='*.te' | grep -qw platform_app_36; then
+        err "Dolby A17: platform_app_36 masih ada di sepolicy hardware/dolby (build akan gagal)"
+    else
+        info "Tambalan: sepolicy Dolby A17 tanpa platform_app_36 (domain Android 17), $n file"
     fi
     return 0
 }
@@ -1175,6 +1205,7 @@ patch_source() {
     fix_music_effect_output
     fix_spatial_upmix
     fix_dolby_spatial_switch
+    fix_dolby_a17_sepolicy
 }
 
 # ------------------------------------------------------------------ sync
