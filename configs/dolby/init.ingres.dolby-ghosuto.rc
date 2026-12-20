@@ -1,0 +1,13 @@
+# Dolby Ghosuto 16 di Lunaris (DOLBY_A17=0).
+# Kembali dari Dolby ROM A17: database layanan Dolby (DMS) buatan DMS A17 dibuang sekali supaya DMS
+# Ghosuto membuatnya ulang dari dax-default.xml (lihat init.ingres.dolby-a17.rc). Lunaris Ghosuto
+# lama tanpa penanda hanya diberi penanda; database-nya memang buatan DMS Ghosuto.
+on early-boot && property:persist.vendor.ingres.dolby=a17
+    rm /data/vendor/dolby/dax_sqlite3.db
+    rm /data/vendor/dolby/dax_sqlite3.db-journal
+    rm /data/vendor/dolby/dax_sqlite3.db-wal
+    rm /data/vendor/dolby/dax_sqlite3.db-shm
+    setprop persist.vendor.ingres.dolby ghosuto
+
+on early-boot && property:persist.vendor.ingres.dolby=
+    setprop persist.vendor.ingres.dolby ghosuto

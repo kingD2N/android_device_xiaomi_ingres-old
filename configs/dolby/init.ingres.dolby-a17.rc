@@ -1,0 +1,19 @@
+# Dolby ROM A17 (Gurinbone sony-A17-test) di Lunaris.
+# Database layanan Dolby (DMS) buatan Dolby Ghosuto 16 (dirty flash dari Lunaris lama) membuat DMS
+# A17 crash (SIGSEGV di ProfileEndpointSWParameterStrategy::setParameter) -> HAL audio berhenti ->
+# audioserver restart terus: tanpa suara dan HP lag (log 20/12/2026). Database dibuang sekali saat
+# Dolby berganti; DMS membuatnya ulang dari dax-default.xml. early-boot: persist property sudah
+# dimuat (post-fs-data) dan DMS (class hal) belum jalan (boot).
+on early-boot && property:persist.vendor.ingres.dolby=
+    rm /data/vendor/dolby/dax_sqlite3.db
+    rm /data/vendor/dolby/dax_sqlite3.db-journal
+    rm /data/vendor/dolby/dax_sqlite3.db-wal
+    rm /data/vendor/dolby/dax_sqlite3.db-shm
+    setprop persist.vendor.ingres.dolby a17
+
+on early-boot && property:persist.vendor.ingres.dolby=ghosuto
+    rm /data/vendor/dolby/dax_sqlite3.db
+    rm /data/vendor/dolby/dax_sqlite3.db-journal
+    rm /data/vendor/dolby/dax_sqlite3.db-wal
+    rm /data/vendor/dolby/dax_sqlite3.db-shm
+    setprop persist.vendor.ingres.dolby a17

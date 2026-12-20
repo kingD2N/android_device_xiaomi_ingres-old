@@ -19,13 +19,16 @@ $(call inherit-product, vendor/xiaomi/ingres/ingres-vendor.mk)
 INGRES_ADDONS_ROM := los
 $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 
-# Dolby. Bawaan: hardware/dolby Ghosuto 16 (aplikasi LunarisDolby ada di dalamnya).
-# Uji Dolby ROM A17 (DOLBY_A17=1 saat sync, build-lunaris.sh): hardware/dolby Gurinbone
-# sony-A17-test tanpa aplikasi + LunarisDolby dari packages/apps/DolbyUI, sama dengan RROS,
-# EvoX dan LOS24 (sm8450-common lineage-24.0).
+# Dolby. Bawaan: Dolby ROM A17 = hardware/dolby Gurinbone sony-A17-test tanpa aplikasi +
+# LunarisDolby dari packages/apps/DolbyUI, sama dengan RROS, EvoX dan LOS24 (sm8450-common
+# lineage-24.0). DOLBY_A17=0 saat sync (build-lunaris.sh): Dolby Ghosuto 16 (aplikasi LunarisDolby
+# ada di dalamnya). Database DMS dibuang sekali saat Dolby berganti (dirty flash): database Dolby
+# yang lain membuat DMS crash, tanpa suara (configs/dolby/init.ingres.dolby-*.rc).
 ifneq ($(wildcard packages/apps/DolbyUI/LunarisDolby/Android.bp),)
 PRODUCT_PACKAGES += \
     LunarisDolby
+PRODUCT_COPY_FILES += \
+    device/xiaomi/ingres/configs/dolby/init.ingres.dolby-a17.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ingres.dolby.rc
 # Audio spasial juga untuk konten stereo, seperti ROM A17 (dolby.mk Gurinbone menyetelnya di
 # system_ext; vendor menimpa system_ext, jadi di sini juga true). Properti Dolby bawaan Ghosuto
 # yang tidak disetel Gurinbone ikut dipasang supaya Lunaris melihat Dolby seperti biasa. DAP tidak
@@ -44,6 +47,8 @@ else
 # (fix_dolby_spatial_switch di build-lunaris.sh).
 PRODUCT_VENDOR_PROPERTIES += \
     ro.audio.stereo_spatialization_enabled=false
+PRODUCT_COPY_FILES += \
+    device/xiaomi/ingres/configs/dolby/init.ingres.dolby-ghosuto.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.ingres.dolby.rc
 endif
 
 # Audio configs
