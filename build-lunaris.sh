@@ -494,6 +494,10 @@ PY
 # menyalakan efek dengan crossfade, terdengar seperti kaset rusak 1-2 detik (log: moveEffectChain_ll
 # sesi 0 bolak-balik dalam ±130 ms). Tanpa musik aktif, efek kini tetap di output terakhir selama
 # output itu masih terbuka; begitu musik mulai, pemilihan output tetap seperti AOSP.
+# Versi 20/12/2026 malam: tambalan pertama (di putaran activeOnly=false) tidak pernah berjalan,
+# karena putaran pertama AOSP selalu memilih *outputs.begin() bila tak ada output musik aktif
+# (log next6: moveEffectChain 12 kali dalam 6x next, tiap next pindah ke output stereo lalu kembali
+# ke output spasial, masing-masing DISABLE/ENABLE + ±25 doOnDapParamUpdate). Kini di cabang itu.
 APM_FX=frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
 unpatch_music_effect_output() {
     git -C frameworks/av checkout -q -- "${APM_FX#frameworks/av/}" 2>/dev/null || true
@@ -506,20 +510,25 @@ import sys
 p = sys.argv[1]
 s = open(p).read()
 i = s.find("audio_io_handle_t AudioPolicyManager::selectOutputForMusicEffects()")
-old = ("    while (output == AUDIO_IO_HANDLE_NONE) {\n"
-       "        audio_io_handle_t outputOffloaded = AUDIO_IO_HANDLE_NONE;\n")
-new = ("    while (output == AUDIO_IO_HANDLE_NONE) {\n"
-       "        // ingres: tanpa musik aktif (mis. jeda ganti lagu) efek musik global tetap di output\n"
-       "        // terakhir selama masih terbuka; efek Dolby yang dipindah bolak-balik ber-crossfade.\n"
-       "        if (!activeOnly && mMusicEffectOutput != AUDIO_IO_HANDLE_NONE\n"
-       "                && mOutputs.indexOfKey(mMusicEffectOutput) >= 0) {\n"
+j = s.find("\n}\n", i)
+if i < 0 or j < 0:
+    sys.exit("selectOutputForMusicEffects tidak ditemukan")
+body = s[i:j]
+old = ("        } else {\n"
+       "            output = *outputs.begin();\n"
+       "        }\n")
+new = ("        } else if (activeOnly && mMusicEffectOutput != AUDIO_IO_HANDLE_NONE\n"
+       "                && outputs.count(mMusicEffectOutput) != 0) {\n"
+       "            // ingres: tidak ada musik aktif (jeda ganti lagu): efek musik global tetap di\n"
+       "            // output terakhir. AOSP memindahnya ke output pertama lalu kembali saat lagu baru\n"
+       "            // mulai; efek Dolby yang dipindah bolak-balik ber-crossfade (kaset rusak).\n"
        "            output = mMusicEffectOutput;\n"
-       "            break;\n"
-       "        }\n"
-       "        audio_io_handle_t outputOffloaded = AUDIO_IO_HANDLE_NONE;\n")
-if i < 0 or s.count(old) != 1 or s.find(old) < i:
+       "        } else {\n"
+       "            output = *outputs.begin();\n"
+       "        }\n")
+if body.count(old) != 1 or "outputSpatializer" not in body:
     sys.exit("selectOutputForMusicEffects tidak cocok")
-open(p, "w").write(s.replace(old, new))
+open(p, "w").write(s[:i] + body.replace(old, new) + s[j:])
 PY
     then
         info "Tambalan: efek Dolby tidak berpindah output saat ganti lagu (tanpa crossfade)"
