@@ -12,10 +12,9 @@ persist.vendor.fingerprint.sensor_location=1080|1000|200|local:46309465455800551
 # inti kecil/frekuensi rendah sesudah pindah inti (nilai saran AOSP, dibaca effect HAL 7.0)
 audio.spatializer.effect.util_clamp_min=300
 
-# Audio spasial stereo (musik, YouTube, game) sengaja tidak dinyalakan. Dengan Dolby Ghosuto,
-# layanan Dolby vendor (DMS) menerapkan ulang ±30 setelan setiap pemutar membuat track baru
-# (next lagu manual); lewat audio spasial stereo, mesin spasial Dolby ikut diatur ulang dan
-# terdengar seperti kaset rusak 1-2 detik (log 20/12/2026, juga saat aplikasi Dolby dimatikan).
-# Konten multichannel (5.1/7.1) tetap memakai audio spasial; lagu stereo memakai Virtualizer
-# dan Stereo Widening di aplikasi Dolby.
-ro.audio.stereo_spatialization_enabled=false
+# Audio spasial juga untuk konten stereo (musik, YouTube, game), sama dengan ROM A17 lain (RROS,
+# EvoX, LOS24 dkk.). PixelOS 17 memakai Dolby sony-A17-test (dolby.mk menyetel properti ini true
+# di system_ext); nilai di vendor menimpa system_ext, jadi di sini juga true. Masalah kaset rusak
+# saat next lagu (stereo dimatikan di Lunaris/Alpha/Axion) berasal dari Dolby Ghosuto 16, bukan
+# dari Dolby yang dipakai PixelOS.
+ro.audio.stereo_spatialization_enabled=true
