@@ -343,6 +343,7 @@ unpatch_source() {
     unpatch_spatializer_engine
     unpatch_music_effect_output
     unpatch_spatial_upmix
+    unpatch_paused_session_fx
     unpatch_dolby_spatial_switch
     unpatch_dolby_a17_sepolicy
     unpatch_gboard
@@ -579,6 +580,52 @@ PY
     else
         unpatch_spatial_upmix
         err "Upmix audio spasial: AudioMixer.cpp berubah, tambalan dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+# Efek per aplikasi (JamesDSP) di aplikasi yang dijeda membisukan aplikasi lain (log hdrsuara
+# 21/12/2026: YouTube Music dijeda, video YouTube bisu; YouTube Music ditutup, video bersuara).
+# Rantai efek sesi aplikasi tetap diproses selama track-nya masih ada walau dijeda. Efek terakhir
+# di rantai itu harus MENAMBAHKAN hasilnya ke buffer campuran (EFFECT_BUFFER_ACCESS_ACCUMULATE),
+# tetapi JamesDSP selalu MENIMPA. Saat aplikasi dijeda, efek volume Qualcomm ikut dilepas sehingga
+# JamesDSP jadi efek terakhir, lalu tiap siklus menimpa campuran dengan keheningan; sesi dengan
+# nomor lebih kecil diproses paling akhir, jadi aplikasi lain ikut bisu. Rantai efek sesi yang
+# semua track-nya dijeda/berhenti kini tidak diproses (tidak ada suara yang perlu diolah). Ekor efek
+# setelah track dilepas tetap seperti AOSP.
+AF_FX=frameworks/av/services/audioflinger/Effects.cpp
+AF_FX_MARK="ingres: sesi dijeda"
+unpatch_paused_session_fx() {
+    grep -qs "$AF_FX_MARK" "$AF_FX" && git -C frameworks/av checkout -q -- "${AF_FX#frameworks/av/}" 2>/dev/null
+    return 0
+}
+fix_paused_session_fx() {
+    [ -f "$AF_FX" ] || return 0   # source belum disinkron
+    unpatch_paused_session_fx
+    if python3 - "$AF_FX" "$AF_FX_MARK" <<'PY'
+import sys
+p, mark = sys.argv[1], sys.argv[2]
+s = open(p).read()
+old = ("        if (!tracksOnSession && mTailBufferCount == 0) {\n"
+       "            doProcess = false;\n"
+       "        }\n")
+new = old + (
+       "        // %s: semua track sesi ini dijeda/berhenti, tidak ada yang diolah. Efek\n"
+       "        // terakhir yang mengabaikan EFFECT_BUFFER_ACCESS_ACCUMULATE (JamesDSP) akan\n"
+       "        // menimpa campuran thread dengan keheningan dan membisukan aplikasi lain.\n"
+       "        if (tracksOnSession && activeTrackCnt() == 0) {\n"
+       "            doProcess = false;\n"
+       "        }\n") % mark
+i = s.find("void EffectChain::process_l()")
+j = s.find("\n}\n", i)
+if i < 0 or j < 0 or s[i:j].count(old) != 1:
+    sys.exit("EffectChain::process_l tidak cocok")
+open(p, "w").write(s[:i] + s[i:j].replace(old, new) + s[j:])
+PY
+    then
+        info "Tambalan: efek aplikasi yang dijeda tidak lagi membisukan aplikasi lain (JamesDSP)"
+    else
+        unpatch_paused_session_fx
+        err "Efek sesi dijeda: Effects.cpp berubah, tambalan dilewati (ROM tetap bisa di-build)"
     fi
     return 0
 }
@@ -1313,6 +1360,7 @@ patch_source() {
     fix_spatializer_engine
     fix_music_effect_output
     fix_spatial_upmix
+    fix_paused_session_fx
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
     fix_jamesdsp
