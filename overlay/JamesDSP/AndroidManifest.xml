@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 kingD2N
+     SPDX-License-Identifier: Apache-2.0
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="james.dsp.overlay.ingres">
+    <overlay
+        android:isStatic="true"
+        android:priority="1000"
+        android:targetPackage="james.dsp" />
+</manifest>

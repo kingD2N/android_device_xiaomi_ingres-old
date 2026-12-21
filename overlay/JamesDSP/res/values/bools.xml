@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 kingD2N
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Mode Legacy (efek global di sesi 0) mati: di ingres JamesDSP tidak aktif dalam mode ini
+         (diuji di Lunaris 21/12/2026). -->
+    <bool name="default_audioformat_processing">false</bool>
+    <!-- Pemrosesan Ditingkatkan (efek per aplikasi) menyala. -->
+    <bool name="default_audioformat_enhanced_processing">true</bool>
+</resources>

@@ -37,6 +37,9 @@ $(call inherit-product-if-exists, vendor/ingres/addons/addons.mk)
 ifeq ($(wildcard hardware/dolby/dolby.mk),)
 PRODUCT_COPY_FILES += \
     device/xiaomi/ingres/configs/jamesdsp/ingres-preset.tar:$(TARGET_COPY_OUT_PRODUCT)/etc/jamesdsp/ingres-preset.tar
+# Bawaan JamesDSP: Mode Legacy mati, Pemrosesan Ditingkatkan menyala (overlay/JamesDSP)
+PRODUCT_PACKAGES += \
+    JamesDSPResIngres
 else ifneq ($(wildcard packages/apps/DolbyUI/LunarisDolby/Android.bp),)
 PRODUCT_PACKAGES += \
     LunarisDolby
