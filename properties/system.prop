@@ -5,3 +5,7 @@ ro.product.mod_device=ingres_global
 ro.product.marketname=POCO F4 GT
 ro.infinity.soc=Snapdragon 8 Gen 1
 ro.infinity.camera=64MP + 8MP + 2MP
+
+# Ingres Parts: akses notifikasi Dolby tidak diberikan otomatis tiap boot (profil per aplikasi
+# Dolby membuat suara hilang dan aplikasi lag di Infinity X, 21/12/2026)
+sys.ingres.parts.dolby_listener=0
