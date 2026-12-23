@@ -1,2 +1,5 @@
 # Xiaomi
 ro.product.mod_device=ingres_global
+
+# Ingres Parts: ROM punya animasi charger sendiri, animasi charger Ingres Parts disembunyikan
+sys.ingres.parts.rom_charge_anim=1
