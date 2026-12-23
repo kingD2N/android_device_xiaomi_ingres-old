@@ -9,3 +9,6 @@ ro.infinity.camera=64MP + 8MP + 2MP
 # Ingres Parts: akses notifikasi Dolby tidak diberikan otomatis tiap boot (profil per aplikasi
 # Dolby membuat suara hilang dan aplikasi lag di Infinity X, 21/12/2026)
 sys.ingres.parts.dolby_listener=0
+
+# Ingres Parts: ROM punya animasi charger sendiri, animasi charger Ingres Parts disembunyikan
+sys.ingres.parts.rom_charge_anim=1
