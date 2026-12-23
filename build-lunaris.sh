@@ -337,6 +337,66 @@ fix_launcher3_bubble() {
     info "Tambalan: Launcher3 gestur geser ke atas -> gelembung aplikasi, getar gestur tidak nyangkut"
 }
 
+# Beranda Setelan Lunaris (Compose, Settings.System compose_homepage_enabled=1 bawaan) memakai daftar
+# kartu tetap: tile EXTRA_SETTINGS dari aplikasi lain (Ingres Parts) tidak pernah tampil. Pengguna
+# yang mematikan beranda Compose masih melihat tile Ingres Parts, yang lain tidak. Kartu "Ingres
+# Parts" ditambahkan tepat setelah Singularity dan membuka org.ingres.parts langsung. Tata letak yang
+# sudah disimpan pengguna otomatis ikut mendapat kartu baru (HomepageLayout.mergedWith).
+HP_ITEMS=packages/apps/Settings/src/com/android/settings/homepage/HomepageItems.kt
+HP_CTRL=packages/apps/Settings/src/com/android/settings/homepage/ComposeHomepageController.kt
+HP_MARK="ingres: Ingres Parts di beranda"
+unpatch_homepage_parts() {
+    local f
+    for f in "$HP_ITEMS" "$HP_CTRL"; do
+        grep -qs "$HP_MARK" "$f" && git -C packages/apps/Settings checkout -q -- "${f#packages/apps/Settings/}" 2>/dev/null
+    done
+    return 0
+}
+fix_homepage_parts() {
+    [ -f "$HP_ITEMS" ] && [ -f "$HP_CTRL" ] || return 0   # bukan Settings Lunaris Compose
+    unpatch_homepage_parts
+    if python3 - "$HP_ITEMS" "$HP_CTRL" "$HP_MARK" <<'PY'
+import sys
+items, ctrl, mark = sys.argv[1:4]
+s = open(items).read()
+imp = "import androidx.compose.material.icons.outlined.Storage\n"
+anchor = "        HomepageItem(\n            key = \"top_level_lunaris\","
+if s.count(imp) != 1 or s.count(anchor) != 1:
+    sys.exit("HomepageItems.kt tidak cocok")
+s = s.replace(imp, imp + "import androidx.compose.material.icons.outlined.Tune\n")
+i = s.find(anchor)
+j = s.find("\n    )\n", i)
+if j < 0:
+    sys.exit("HomepageItems.kt: akhir item Singularity tidak ketemu")
+j += len("\n    )\n")
+card = ("    // %s: tile EXTRA_SETTINGS tidak tampil di beranda Compose.\n"
+        "    builder.add(\n"
+        "        HomepageItem(\n"
+        "            key = \"top_level_ingres_parts\",\n"
+        "            title = \"Ingres Parts\",\n"
+        "            summary = \"Battery, game, display & tools\",\n"
+        "            icon = Icons.Outlined.Tune,\n"
+        "        )\n"
+        "    )\n") % mark
+s = s[:j] + card + s[j:]
+c = open(ctrl).read()
+old = "            KEY_GOOGLE -> { launchExternalSettings(GOOGLE_PKG, GOOGLE_ACTIVITY); return }\n"
+if c.count(old) != 1:
+    sys.exit("ComposeHomepageController.kt tidak cocok")
+c = c.replace(old, old +
+    "            // %s\n"
+    "            \"top_level_ingres_parts\" -> { launchExternalSettings(\"org.ingres.parts\", \"org.ingres.parts.ui.PartsActivity\"); return }\n" % mark)
+open(items, "w").write(s)
+open(ctrl, "w").write(c)
+PY
+    then
+        info "Tambalan: kartu Ingres Parts di beranda Setelan Lunaris"
+    else
+        unpatch_homepage_parts
+        err "Beranda Setelan berubah, kartu Ingres Parts dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
 unpatch_source() {
     unpatch_dax
     unpatch_spatial_audio
@@ -344,6 +404,7 @@ unpatch_source() {
     unpatch_music_effect_output
     unpatch_spatial_upmix
     unpatch_paused_session_fx
+    unpatch_homepage_parts
     unpatch_dolby_spatial_switch
     unpatch_dolby_a17_sepolicy
     unpatch_gboard
@@ -1361,6 +1422,7 @@ patch_source() {
     fix_music_effect_output
     fix_spatial_upmix
     fix_paused_session_fx
+    fix_homepage_parts
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
     fix_jamesdsp
