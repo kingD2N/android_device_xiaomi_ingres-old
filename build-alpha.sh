@@ -13,7 +13,7 @@
 #
 # Pengaturan (opsional, isi sebelum perintah, contoh: VARIANT=user bash build-alpha.sh):
 #   SRC=~/alpha        folder source
-#   JOBS=<angka>       jumlah job build (default: otomatis dari CPU & RAM)
+#   JOBS=<angka>       jumlah job build (default: tanpa batas, semua core)
 #   VARIANT=userdebug  userdebug (default) / user / eng
 #   VARIANT=both       build user lalu userdebug sekaligus (hasil userdebug diberi akhiran -userdebug)
 #   GAPPS=1            dengan GApps (default) / GAPPS=0 vanilla / GAPPS=both dua-duanya
@@ -247,7 +247,7 @@ fix_gamekey() {
     [ -d "$g" ] || return 0
     if [ ! -f "$g/third_party/cpp/evdev/Android.bp" ]; then
         info "Mengambil libevdev untuk GameKeys"
-        repo sync -c -j1 --force-sync "$g/third_party/cpp/evdev" || true
+        repo sync -c --force-sync "$g/third_party/cpp/evdev" || true
     fi
     [ -f "$g/third_party/cpp/evdev/Android.bp" ] || { err "libevdev GameKeys tidak ada ($g/third_party/cpp/evdev)"; exit 1; }
     if grep -qs 'vendor_available *: *true' "$g"/third_party/rust/*/Android.bp; then
@@ -573,7 +573,7 @@ do_sync() {
     local n slog="$HOME/sync-alpha.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
-        repo sync -c -j8 --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
+        repo sync -c --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
         [ "${PIPESTATUS[0]}" -eq 0 ] && break
         if grep -q 'unsupported checkout state\|not a git repository\|already exists and is not' "$slog"; then
             grep -o '/[^ :]*\.git: unsupported checkout state' "$slog" | sed 's/: unsupported checkout state//' \
@@ -599,7 +599,7 @@ do_sync() {
         || ! [ -f kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config ]; then
         restore_leftovers
         info "Mengulang sync repo ingres yang belum lengkap"
-        repo sync -c -j1 --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres kernel/xiaomi/sm8450 || true
+        repo sync -c --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres kernel/xiaomi/sm8450 || true
     fi
     restore_leftovers
     move_leftovers
@@ -712,10 +712,10 @@ do_build() {
 
     local jobs ram_gb
     ram_gb=$(free -g | awk '/^Mem:/{print $2}')
-    jobs=${JOBS:-$(( ram_gb / 2 ))}
-    [ "$jobs" -gt "$(nproc)" ] && jobs=$(nproc)
-    [ "$jobs" -lt 2 ] && jobs=2
-    info "Build dengan $jobs job (RAM ${ram_gb} GB, CPU $(nproc) core)"
+    # Jumlah job tidak dibatasi (permintaan pemilik server): sistem build memakai semua core.
+    # JOBS=<angka> hanya dipakai bila diisi sendiri di depan perintah.
+    jobs=${JOBS:-}
+    if [ -n "$jobs" ]; then info "Build dengan $jobs job (diisi JOBS; RAM ${ram_gb} GB, CPU $(nproc) core)"; else info "Build dengan job otomatis tanpa batas (RAM ${ram_gb} GB, CPU $(nproc) core)"; fi
 
     restore_leftovers
     move_leftovers
@@ -797,7 +797,7 @@ build_rom() {
         m installclean >/dev/null 2>&1 || true
     fi
     echo "$pkg $variant" > .variant-ingres
-    m bacon -j"$jobs" 2>&1 | tee "$LOG"
+    m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
     echo "Durasi $name: $(( ($(date +%s) - vstart) / 60 )) menit"
 
