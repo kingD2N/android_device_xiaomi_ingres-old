@@ -453,6 +453,27 @@ PY
     fi
     return 0
 }
+# ---------- Status bar 2 baris (Ingres Parts) ----------
+# Tambalannya ada di repo Ingres Parts (statusbar/patch.py): hanya mengganti kelas tiga LinearLayout
+# status bar. Selama setelannya mati, status bar sama dengan bawaan Lunaris.
+SB_ROWS_PATCH="packages/apps/IngresParts/statusbar/patch.py"
+SB_ROWS_UI="frameworks/base/packages/SystemUI"
+
+unpatch_status_bar_rows() {
+    [ -f "$SB_ROWS_PATCH" ] && [ -d "$SB_ROWS_UI" ] || return 0
+    python3 "$SB_ROWS_PATCH" lepas "$SB_ROWS_UI" >/dev/null 2>&1 || true
+}
+
+fix_status_bar_rows() {
+    [ -f "$SB_ROWS_PATCH" ] && [ -d "$SB_ROWS_UI" ] || return 0
+    if python3 "$SB_ROWS_PATCH" pasang "$SB_ROWS_UI"; then
+        info "Tambalan: status bar 2 baris (atur di Ingres Parts > Layar & sentuhan)"
+    else
+        err "Status bar Lunaris berubah, status bar 2 baris dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 unpatch_source() {
     unpatch_dax
     unpatch_spatial_audio
@@ -462,6 +483,7 @@ unpatch_source() {
     unpatch_paused_session_fx
     unpatch_homepage_parts
     unpatch_jdsp_notif_fixed
+    unpatch_status_bar_rows
     unpatch_dolby_spatial_switch
     unpatch_dolby_a17_sepolicy
     unpatch_gboard
@@ -1495,6 +1517,7 @@ patch_source() {
     fix_paused_session_fx
     fix_homepage_parts
     fix_jdsp_notif_fixed
+    fix_status_bar_rows
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
     fix_jamesdsp
