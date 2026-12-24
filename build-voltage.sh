@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 #
-# Build crDroid 17 (Android 17, basis LineageOS 24) untuk POCO F4 GT (ingres) - satu perintah.
+# Build VoltageOS 17 (Android 17, basis LineageOS 24) untuk POCO F4 GT (ingres) - satu perintah.
 #
-#   bash build-crdroid.sh            # sync + build (otomatis jalan di byobu)
-#   bash build-crdroid.sh sync       # hanya sync source
-#   bash build-crdroid.sh build      # hanya build (lanjut dari build sebelumnya)
-#   bash build-crdroid.sh status     # lihat progres build yang sedang jalan
-#   bash build-crdroid.sh upload     # upload ulang isi ~/hasil-crdroid ke GoFile
-#   bash build-crdroid.sh clean      # hapus hasil build lama (out/) lalu berhenti
-#   bash build-crdroid.sh bersih      # hapus source ROM lain / folder lama
-#   bash build-crdroid.sh reset-ingres     # hapus repo ingres/xiaomi lama lalu sync ulang
+#   bash build-voltage.sh            # sync + build (otomatis jalan di byobu)
+#   bash build-voltage.sh sync       # hanya sync source
+#   bash build-voltage.sh build      # hanya build (lanjut dari build sebelumnya)
+#   bash build-voltage.sh status     # lihat progres build yang sedang jalan
+#   bash build-voltage.sh upload     # upload ulang isi ~/hasil-voltage ke GoFile
+#   bash build-voltage.sh clean      # hapus hasil build lama (out/) lalu berhenti
+#   bash build-voltage.sh bersih      # hapus source ROM lain / folder lama
+#   bash build-voltage.sh reset-ingres     # hapus repo ingres/xiaomi lama lalu sync ulang
 #
-# Pengaturan (opsional, isi sebelum perintah, contoh: VARIANT=userdebug bash build-crdroid.sh):
-#   SRC=~/crdroid      folder source
+# Pengaturan (opsional, isi sebelum perintah, contoh: VARIANT=userdebug bash build-voltage.sh):
+#   SRC=~/voltage      folder source
 #   JOBS=<angka>       jumlah job build (default: otomatis dari CPU & RAM)
 #   VARIANT=user       user (rilis, default) / userdebug / eng
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
@@ -26,15 +26,15 @@
 
 set -uo pipefail
 
-ROM=crdroid
-ROM_NAME="crDroid 17"
-ROM_MANIFEST="https://github.com/crdroidandroid/android"; ROM_BRANCH="17.0"
-SRC="${SRC:-$HOME/crdroid}"
+ROM=voltage
+ROM_NAME="VoltageOS 17"
+ROM_MANIFEST="https://github.com/VoltageOS/manifest"; ROM_BRANCH="17"
+SRC="${SRC:-$HOME/voltage}"
 VARIANT="${VARIANT:-user}"
-SESSION="crdroid"
-LOG="$HOME/build.log"
-MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/crdroid-17.0/local_manifests/crdroid.xml"
-HASIL_DIR="$HOME/hasil-crdroid"
+SESSION="voltage"
+LOG="$HOME/build-voltage.log"
+MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/voltage-17/local_manifests/voltage.xml"
+HASIL_DIR="$HOME/hasil-voltage"
 SCRIPT="$(readlink -f "$0")"
 CMD="${1:-all}"
 
@@ -229,7 +229,7 @@ manifest_paths() {
 
 # folder yang tercantum di manifest tapi sempat dipindah ke sisa-lama -> kembalikan
 restore_leftovers() {
-    local known d bak="$HOME/crdroid-sisa-lama"
+    local known d bak="$HOME/voltage-sisa-lama"
     [ -d "$bak" ] || return 0
     known=$(manifest_paths)
     for d in $(cd "$bak" && find device vendor kernel hardware -mindepth 1 -maxdepth 2 -type d 2>/dev/null); do
@@ -242,7 +242,7 @@ restore_leftovers() {
 }
 
 move_leftovers() {
-    local known d bak="$HOME/crdroid-sisa-lama"
+    local known d bak="$HOME/voltage-sisa-lama"
     known=$(manifest_paths)
     [ -n "$known" ] || return 0
     for d in device/xiaomi/* vendor/xiaomi/* kernel/xiaomi/* hardware/xiaomi*; do
@@ -709,9 +709,9 @@ do_sync() {
     mkdir -p .repo/local_manifests
     # local manifest lama (percobaan sebelumnya) bisa bentrok, singkirkan
     for f in .repo/local_manifests/*.xml; do
-        [ -e "$f" ] && [ "$(basename "$f")" != crdroid.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
+        [ -e "$f" ] && [ "$(basename "$f")" != voltage.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
-    curl -fsSL -o .repo/local_manifests/crdroid.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
+    curl -fsSL -o .repo/local_manifests/voltage.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
 
     # sisa percobaan lama: folder ingres/xiaomi yang bukan hasil repo ini bikin
     # "unsupported checkout state" dan Android.bp lama (vendor common salah versi)
@@ -723,7 +723,7 @@ do_sync() {
     }
 
     unpatch_source
-    local n rc synced=0 cfail d slog="$HOME/sync-crdroid.log"
+    local n rc synced=0 cfail d slog="$HOME/sync-voltage.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
         repo sync -c -j8 --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
@@ -779,8 +779,9 @@ do_sync() {
 # Makefile/include kernel berubah. Kalau header UAPI vendor (audio/display) tidak
 # lengkap, hapus supaya dibuat ulang dari kernel yang sekarang.
 fix_kernel_headers() {
-    local g=out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes
-    [ -d "$g" ] || return 0
+    local g
+    g=$(ls -d out/soong/.intermediates/vendor/*/build/soong/generated_kernel_includes 2>/dev/null | head -n 1)
+    [ -n "$g" ] && [ -d "$g" ] || return 0
     if [ -z "$(find "$g" -path '*usr/include/display/drm/sde_drm.h' -print -quit 2>/dev/null)" ] \
         || [ -z "$(find "$g" -path '*usr/include/audio/linux/msm_audio.h' -print -quit 2>/dev/null)" ]; then
         info "Header kernel tidak lengkap, dibuat ulang"
@@ -918,7 +919,7 @@ do_build() {
     fi
 
     local p="out/target/product/ingres" zip
-    zip=$(ls -t "$p"/crDroidAndroid-17*-ingres*.zip 2>/dev/null | grep -v -- -ota | newest_zip)
+    zip=$(ls -t "$p"/*.zip 2>/dev/null | grep -vE -- "-ota|-img|target_files|fastboot" | newest_zip)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
     mkdir -p "$HASIL_DIR"
     clean_old_hasil
