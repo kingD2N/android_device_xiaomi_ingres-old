@@ -408,6 +408,41 @@ PY
     fi
     return 0
 }
+# JamesDSP ditandatangani sertifikat platform, jadi Android 16 memberi izin notifikasinya
+# SYSTEM_FIXED (DefaultPermissionGrantPolicy.grantSignatureAppsNotificationPermissions) dan semua
+# kanalnya dikunci (fixedImportance). Akibatnya notifikasi tetap "Pemroses audio aktif" tidak bisa
+# dimatikan, baik dari Setelan maupun oleh Ingres Parts. Pengecualian kecil: izin notifikasi
+# james.dsp tidak dianggap terkunci, sehingga kanal itu bisa dimatikan seperti aplikasi biasa.
+JDSP_PH=frameworks/base/services/core/java/com/android/server/notification/PermissionHelper.java
+JDSP_MARK="ingres: notifikasi JamesDSP boleh dimatikan"
+unpatch_jdsp_notif_fixed() {
+    grep -qs "$JDSP_MARK" "$JDSP_PH" && git -C frameworks/base checkout -q -- "${JDSP_PH#frameworks/base/}" 2>/dev/null
+    return 0
+}
+fix_jdsp_notif_fixed() {
+    [ -f "$JDSP_PH" ] || return 0
+    unpatch_jdsp_notif_fixed
+    if python3 - "$JDSP_PH" "$JDSP_MARK" <<'PY'
+import sys
+p, mark = sys.argv[1:3]
+s = open(p).read()
+a = "    public boolean isPermissionFixed(String packageName, @UserIdInt int userId) {\n"
+if s.count(a) != 1:
+    sys.exit("PermissionHelper.isPermissionFixed tidak cocok")
+s = s.replace(a, a + "        // %s (bertanda tangan platform, izinnya SYSTEM_FIXED).\n"
+                     "        if (\"james.dsp\".equals(packageName)) {\n"
+                     "            return false;\n"
+                     "        }\n" % mark)
+open(p, "w").write(s)
+PY
+    then
+        info "Tambalan: notifikasi JamesDSP tidak dikunci sistem (bisa disembunyikan Ingres Parts)"
+    else
+        unpatch_jdsp_notif_fixed
+        err "PermissionHelper berubah, tambalan notifikasi JamesDSP dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
 unpatch_source() {
     unpatch_dax
     unpatch_spatial_audio
@@ -416,6 +451,7 @@ unpatch_source() {
     unpatch_spatial_upmix
     unpatch_paused_session_fx
     unpatch_homepage_parts
+    unpatch_jdsp_notif_fixed
     unpatch_dolby_spatial_switch
     unpatch_dolby_a17_sepolicy
     unpatch_gboard
@@ -1434,6 +1470,7 @@ patch_source() {
     fix_spatial_upmix
     fix_paused_session_fx
     fix_homepage_parts
+    fix_jdsp_notif_fixed
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
     fix_jamesdsp
