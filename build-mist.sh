@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 #
-# Build crDroid 17 (Android 17, basis LineageOS 24) untuk POCO F4 GT (ingres) - satu perintah.
+# Build Mist OS 17.0 (Android 17, basis LineageOS 24) untuk POCO F4 GT (ingres) - satu perintah.
 #
-#   bash build-crdroid.sh            # sync + build (otomatis jalan di byobu)
-#   bash build-crdroid.sh sync       # hanya sync source
-#   bash build-crdroid.sh build      # hanya build (lanjut dari build sebelumnya)
-#   bash build-crdroid.sh status     # lihat progres build yang sedang jalan
-#   bash build-crdroid.sh upload     # upload ulang isi ~/hasil-crdroid ke GoFile
-#   bash build-crdroid.sh clean      # hapus hasil build lama (out/) lalu berhenti
-#   bash build-crdroid.sh bersih      # hapus source ROM lain / folder lama
-#   bash build-crdroid.sh reset-ingres     # hapus repo ingres/xiaomi lama lalu sync ulang
+#   bash build-mist.sh            # sync + build (otomatis jalan di byobu)
+#   bash build-mist.sh sync       # hanya sync source
+#   bash build-mist.sh build      # hanya build (lanjut dari build sebelumnya)
+#   bash build-mist.sh status     # lihat progres build yang sedang jalan
+#   bash build-mist.sh upload     # upload ulang isi ~/hasil-mist ke GoFile
+#   bash build-mist.sh clean      # hapus hasil build lama (out/) lalu berhenti
+#   bash build-mist.sh bersih      # hapus source ROM lain / folder lama
+#   bash build-mist.sh reset-ingres     # hapus repo ingres/xiaomi lama lalu sync ulang
 #
-# Pengaturan (opsional, isi sebelum perintah, contoh: VARIANT=userdebug bash build-crdroid.sh):
-#   SRC=~/crdroid      folder source
+# Pengaturan (opsional, isi sebelum perintah, contoh: VARIANT=userdebug bash build-mist.sh):
+#   SRC=~/mist      folder source
 #   JOBS=<angka>       jumlah job build (default: otomatis dari CPU & RAM)
 #   VARIANT=user       user (rilis, default) / userdebug / eng
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
@@ -21,20 +21,21 @@
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   SIGN_NEW=1         sengaja kunci tanda tangan baru (penjaga kunci; pengguna wajib clean flash)
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
+#   GAPPS=0            tanpa GApps / vanilla (default: GApps)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
 set -uo pipefail
 
-ROM=crdroid
-ROM_NAME="crDroid 17"
-ROM_MANIFEST="https://github.com/crdroidandroid/android"; ROM_BRANCH="17.0"
-SRC="${SRC:-$HOME/crdroid}"
+ROM=mist
+ROM_NAME="Mist OS 17"
+ROM_MANIFEST="https://github.com/Project-Mist-OS/manifest"; ROM_BRANCH="17.0"
+SRC="${SRC:-$HOME/mist}"
 VARIANT="${VARIANT:-user}"
-SESSION="crdroid"
-LOG="$HOME/build.log"
-MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/crdroid-17.0/local_manifests/crdroid.xml"
-HASIL_DIR="$HOME/hasil-crdroid"
+SESSION="mist"
+LOG="$HOME/build-mist.log"
+MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/mist-17.0/local_manifests/mist.xml"
+HASIL_DIR="$HOME/hasil-mist"
 SCRIPT="$(readlink -f "$0")"
 CMD="${1:-all}"
 
@@ -229,7 +230,7 @@ manifest_paths() {
 
 # folder yang tercantum di manifest tapi sempat dipindah ke sisa-lama -> kembalikan
 restore_leftovers() {
-    local known d bak="$HOME/crdroid-sisa-lama"
+    local known d bak="$HOME/mist-sisa-lama"
     [ -d "$bak" ] || return 0
     known=$(manifest_paths)
     for d in $(cd "$bak" && find device vendor kernel hardware -mindepth 1 -maxdepth 2 -type d 2>/dev/null); do
@@ -242,7 +243,7 @@ restore_leftovers() {
 }
 
 move_leftovers() {
-    local known d bak="$HOME/crdroid-sisa-lama"
+    local known d bak="$HOME/mist-sisa-lama"
     known=$(manifest_paths)
     [ -n "$known" ] || return 0
     for d in device/xiaomi/* vendor/xiaomi/* kernel/xiaomi/* hardware/xiaomi*; do
@@ -709,9 +710,9 @@ do_sync() {
     mkdir -p .repo/local_manifests
     # local manifest lama (percobaan sebelumnya) bisa bentrok, singkirkan
     for f in .repo/local_manifests/*.xml; do
-        [ -e "$f" ] && [ "$(basename "$f")" != crdroid.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
+        [ -e "$f" ] && [ "$(basename "$f")" != mist.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
-    curl -fsSL -o .repo/local_manifests/crdroid.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
+    curl -fsSL -o .repo/local_manifests/mist.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
 
     # sisa percobaan lama: folder ingres/xiaomi yang bukan hasil repo ini bikin
     # "unsupported checkout state" dan Android.bp lama (vendor common salah versi)
@@ -723,7 +724,7 @@ do_sync() {
     }
 
     unpatch_source
-    local n rc synced=0 cfail d slog="$HOME/sync-crdroid.log"
+    local n rc synced=0 cfail d slog="$HOME/sync-mist.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
         repo sync -c -j8 --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
@@ -779,8 +780,9 @@ do_sync() {
 # Makefile/include kernel berubah. Kalau header UAPI vendor (audio/display) tidak
 # lengkap, hapus supaya dibuat ulang dari kernel yang sekarang.
 fix_kernel_headers() {
-    local g=out/soong/.intermediates/vendor/lineage/build/soong/generated_kernel_includes
-    [ -d "$g" ] || return 0
+    local g
+    g=$(ls -d out/soong/.intermediates/vendor/*/build/soong/generated_kernel_includes 2>/dev/null | head -n 1)
+    [ -n "$g" ] && [ -d "$g" ] || return 0
     if [ -z "$(find "$g" -path '*usr/include/display/drm/sde_drm.h' -print -quit 2>/dev/null)" ] \
         || [ -z "$(find "$g" -path '*usr/include/audio/linux/msm_audio.h' -print -quit 2>/dev/null)" ]; then
         info "Header kernel tidak lengkap, dibuat ulang"
@@ -889,6 +891,7 @@ do_build() {
     info "Varian build: $VARIANT"
     if [ "${DECRYPT:-1}" = 0 ]; then export TARGET_DECRYPTED_DATA=false; info "/data terenkripsi"; else export TARGET_DECRYPTED_DATA=true; info "/data tanpa enkripsi (decrypt)"; fi
     setup_signing
+    if [ "${GAPPS:-1}" = 0 ]; then export WITH_GMS=false; info "GApps: tidak (vanilla)"; else export WITH_GMS=true; info "GApps: ya"; fi
     set +u   # envsetup.sh / breakfast memakai variabel yang belum diisi
     local start rc
     start=$(date +%s)
@@ -918,7 +921,7 @@ do_build() {
     fi
 
     local p="out/target/product/ingres" zip
-    zip=$(ls -t "$p"/crDroidAndroid-17*-ingres*.zip 2>/dev/null | grep -v -- -ota | newest_zip)
+    zip=$(ls -t "$p"/MistOS-*.zip 2>/dev/null | grep -vE -- "-ota|-img|target_files|fastboot" | newest_zip)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
     mkdir -p "$HASIL_DIR"
     clean_old_hasil

@@ -12,6 +12,8 @@ TARGET_DECRYPTED_DATA ?= true
 $(call inherit-product, device/xiaomi/ingres/device.mk)
 
 # Inherit from common lineage configuration
+MISTOS_MAINTAINER := kingD2N
+WITH_GMS ?= true
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 
 PRODUCT_NAME := lineage_ingres
