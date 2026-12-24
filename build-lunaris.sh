@@ -904,6 +904,20 @@ fix_dolby_a17_sepolicy() {
 #   Fitur lain): kategori LAUNCHER di AndroidManifest diganti nama dengan panjang sama. File preset
 #   ingres (convolver Dolby Surround, DDC MONSTER DNA) ditanam sebagai aset; JamesDSP menyalinnya
 #   sendiri ke foldernya setiap dibuka bila belum ada. Build menandatangani ulang APK (platform).
+# Folder project bisa kosong/berkurang walau git-nya masih ada; repo sync tidak memulihkan berkas
+# yang terhapus (HEAD sudah benar). Pulihkan dari git, bila masih kurang hapus lalu sync ulang.
+repair_checkout() {   # repair_checkout <folder project> <berkas wajib>
+    local dir="$1" need="$2"
+    [ -f "$need" ] && return 0
+    if [ -e "$dir/.git" ]; then
+        git -C "$dir" checkout -f -q HEAD -- . 2>/dev/null || true
+        [ -f "$need" ] && { info "Berkas $dir yang hilang dipulihkan dari git"; return 0; }
+    fi
+    info "Mengambil ulang $dir"
+    rm -rf "${dir:?}"
+    repo sync -c --force-sync "$dir" || true
+    [ -f "$need" ]
+}
 JDSP_APK=vendor/JamesDSP/proprietary/system/app/JamesDSPManager/JamesDSPManagerThePBone.apk
 JDSP_ASSETS=device/xiaomi/ingres/configs/jamesdsp/assets
 JDSP_FX_MARK="ingres: Dolby dibuang (JamesDSP)"
@@ -920,7 +934,7 @@ unpatch_jamesdsp() {
 fix_jamesdsp() {
     unpatch_jamesdsp
     [ -f hardware/dolby/dolby.mk ] && return 0     # mode Dolby (DOLBY=1)
-    [ -f "$JDSP_APK" ] || { err "JamesDSP: vendor/JamesDSP belum disinkron, dilewati"; return 0; }
+    repair_checkout vendor/JamesDSP "$JDSP_APK" || { err "JamesDSP: vendor/JamesDSP belum disinkron, dilewati"; return 0; }
     local d fx=""
     for d in $SPATIAL_CFG_DIRS; do
         [ -f "$d/audio_effects.xml" ] && { fx="$d/audio_effects.xml"; break; }
