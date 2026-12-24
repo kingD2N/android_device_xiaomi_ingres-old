@@ -248,6 +248,16 @@ fix_gamekey() {
     if [ ! -f "$g/third_party/cpp/evdev/Android.bp" ]; then
         info "Mengambil libevdev untuk GameKeys"
         repo sync -c --force-sync "$g/third_party/cpp/evdev" || true
+        # evdev juga submodul di repo GameKeys: isi foldernya bisa kosong walau git-nya ada,
+        # dan repo sync tidak memulihkan berkas yang hilang. Pulihkan dari git, lalu ambil ulang.
+        if [ ! -f "$g/third_party/cpp/evdev/Android.bp" ] && [ -e "$g/third_party/cpp/evdev/.git" ]; then
+            git -C "$g/third_party/cpp/evdev" checkout -f -q HEAD -- . 2>/dev/null || true
+        fi
+        if [ ! -f "$g/third_party/cpp/evdev/Android.bp" ]; then
+            info "libevdev masih kosong, diambil ulang"
+            rm -rf "$g/third_party/cpp/evdev"
+            repo sync -c --force-sync "$g/third_party/cpp/evdev" || true
+        fi
     fi
     [ -f "$g/third_party/cpp/evdev/Android.bp" ] || { err "libevdev GameKeys tidak ada ($g/third_party/cpp/evdev)"; exit 1; }
     if grep -qs 'vendor_available *: *true' "$g"/third_party/rust/*/Android.bp; then
