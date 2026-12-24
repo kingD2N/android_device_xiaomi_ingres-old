@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Kunci sementara Lunaris 16.2. Tanggal 24/12/2026 Lunaris mengunggah update besar ke 17 repo,
+    tetapi frameworks/base belum disusul, sehingga build gagal (mis. axion-sdk/ax_blur mencari
+    BackgroundBlurDrawable.setLiquidGlass). Berkas ini menahan 17 repo itu di commit terakhir yang
+    seumur dengan frameworks/base di bawah.
+
+    build-lunaris.sh hanya memakai berkas ini selama frameworks/base Lunaris masih di commit ini;
+    begitu Lunaris mengunggah frameworks/base yang baru, semua kembali memakai versi terbaru.
+
+    frameworks_base: f34397244aa8542dd2b77ad4216ac8d46a058a61
+-->
+<manifest>
+  <extend-project name="Lunaris-AOSP/axion-sdk" path="axion-sdk" revision="b6e87d9e524a9df3da5c44c3ab4a25cba63e4f9e" /> <!-- 2026-12-10 -->
+  <extend-project name="Lunaris-AOSP/bionic" path="bionic" revision="84f517a9954b41cdeb16e22d10612edf9a865b2d" /> <!-- 2026-12-02 -->
+  <extend-project name="Lunaris-AOSP/device_lineage_sepolicy" path="device/lineage/sepolicy" revision="0545e7216d6dd53620a6c823d0f217d6cafda34b" /> <!-- 2026-12-11 -->
+  <extend-project name="Lunaris-AOSP/frameworks_av" path="frameworks/av" revision="4bc5f5c79f74abb2bc34a25fdd8b31b26cfe42c1" /> <!-- 2026-12-04 -->
+  <extend-project name="Lunaris-AOSP/frameworks_native" path="frameworks/native" revision="8e05c6723c004277d0134e73e268e746722e2f1a" /> <!-- 2026-12-05 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_GameSpace" path="packages/apps/GameSpace" revision="f127d5849409c438641e6178b5a0a0267a9ddc84" /> <!-- 2026-12-05 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_LMOFreeform" path="packages/apps/LMOFreeform" revision="4c473aec4a190bc0661f4cfd686ded8b57c6d7b0" /> <!-- 2026-12-05 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_Launcher3" path="packages/apps/Launcher3" revision="17ee8de386ad4a468a4d500da3f3735be9bcf0b4" /> <!-- 2026-12-11 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_LockStyles" path="packages/apps/LockStyles" revision="a69b048c8d2a08adea628d950ad298d55a621fac" /> <!-- 2026-12-10 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_LunarisMonet" path="packages/apps/LunarisMonet" revision="bb49f9c0aedc4ef8a7865cc3ca82ce7dd30d7db2" /> <!-- 2026-10-29 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_Sandbox" path="packages/apps/Sandbox" revision="3b6d28f7a55fd3acc8436636a1fc6dfc98382f26" /> <!-- 2026-12-06 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_Settings" path="packages/apps/Settings" revision="708e09e5032c33f7881fde776687621a6e4c8a9a" /> <!-- 2026-12-04 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_Updater" path="packages/apps/Updater" revision="88a49720882a6e4628759bf485ca5450cc26f7eb" /> <!-- 2026-11-10 -->
+  <extend-project name="Lunaris-AOSP/packages_services_OmniJaws" path="packages/services/OmniJaws" revision="d128655d62f7fe9489350f3ece849d2638696f80" /> <!-- 2026-12-07 -->
+  <extend-project name="Lunaris-AOSP/system_core" path="system/core" revision="87f0f34c2a03f0b9d4bb60c7d7457a4cce5f6c22" /> <!-- 2026-12-04 -->
+  <extend-project name="Lunaris-AOSP/system_sepolicy" path="system/sepolicy" revision="189e12193026747523614891dec2ba98e972fb7d" /> <!-- 2026-10-27 -->
+  <extend-project name="Lunaris-AOSP/vendor_extras" path="vendor/extras" revision="502935902babb4a3d78d5d81218b140e478fcca4" /> <!-- 2026-11-24 -->
+</manifest>

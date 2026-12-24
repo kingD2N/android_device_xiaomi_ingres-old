@@ -46,6 +46,7 @@ VARIANT="${VARIANT:-userdebug}"
 SESSION="lunaris"
 LOG="$HOME/build-lunaris.log"
 MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/lunaris-16.2/local_manifests/lunaris.xml"
+PIN_URL="${MANIFEST_URL%/*}/lunaris-pin.xml"
 HASIL_DIR="$HOME/hasil-lunaris"
 SCRIPT="$(readlink -f "$0")"
 CMD="${1:-all}"
@@ -1571,6 +1572,29 @@ PY
     info "Dolby ROM A17 (Gurinbone sony-A17-test + DolbyUI), audio spasial stereo menyala (DOLBY_A17=0 = Ghosuto 16)"
 }
 
+# Kunci sementara (local_manifests/lunaris-pin.xml): dipakai hanya selama frameworks/base Lunaris
+# masih di commit yang tertulis di berkas itu. Begitu Lunaris menyusul, kuncinya dilepas sendiri.
+# PIN=0 = jangan dipakai.
+pin_lunaris() {
+    local dst=.repo/local_manifests/lunaris-pin.xml tmp want now n
+    rm -f "$dst"
+    [ "${PIN:-1}" = 1 ] || return 0
+    tmp=$(mktemp) || return 0
+    curl -fsSL -o "$tmp" "$PIN_URL" 2>/dev/null || { rm -f "$tmp"; return 0; }
+    want=$(sed -n 's/^ *frameworks_base: \([0-9a-f]\{40\}\) *$/\1/p' "$tmp" | head -n 1)
+    for n in 1 2 3; do
+        now=$(git ls-remote https://github.com/Lunaris-AOSP/frameworks_base "refs/heads/$ROM_BRANCH" 2>/dev/null | cut -f1)
+        [ -n "$now" ] && break
+        sleep 5
+    done
+    if [ -n "$want" ] && [ "$now" = "$want" ]; then
+        cp -f "$tmp" "$dst"
+        info "frameworks/base Lunaris belum disusul: $(grep -c '<extend-project' "$dst") repo ditahan di versi yang cocok"
+    fi
+    rm -f "$tmp"
+    return 0
+}
+
 do_sync() {
     # aturan server: maksimal 2 source ROM per akun (termasuk ROM ini)
     local other others="" n_other=0
@@ -1603,10 +1627,11 @@ do_sync() {
     mkdir -p .repo/local_manifests
     # local manifest lama (percobaan sebelumnya) bisa bentrok, singkirkan
     for f in .repo/local_manifests/*.xml; do
-        [ -e "$f" ] && [ "$(basename "$f")" != lunaris.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
+        [ -e "$f" ] && [ "$(basename "$f")" != lunaris.xml ] && [ "$(basename "$f")" != lunaris-pin.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
     curl -fsSL -o .repo/local_manifests/lunaris.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
     set_dolby_manifest .repo/local_manifests/lunaris.xml || { err "Gagal mengatur Dolby/JamesDSP di local manifest"; exit 1; }
+    pin_lunaris
 
     # sisa percobaan lama: folder ingres/xiaomi yang bukan hasil repo ini bikin
     # "unsupported checkout state" dan Android.bp lama (vendor common salah versi)
