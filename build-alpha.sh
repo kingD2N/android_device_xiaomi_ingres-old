@@ -345,7 +345,34 @@ unpatch_per_app_refresh_rate() {
     fi
 }
 
+# ---------- Status bar 2 baris (Ingres Parts) ----------
+# Tambalannya ada di repo Ingres Parts (statusbar/patch.py): hanya mengganti kelas tiga LinearLayout
+# status bar, dan memeriksa dulu susunan ROM ini. Selama setelannya mati, status bar sama dengan
+# bawaan ROM. SB_ROWS=0 = bangun tanpa tambalan ini.
+SB_ROWS_PATCH="packages/apps/IngresParts/statusbar/patch.py"
+SB_ROWS_UI="frameworks/base/packages/SystemUI"
+
+unpatch_status_bar_rows() {
+    [ -f "$SB_ROWS_PATCH" ] && [ -d "$SB_ROWS_UI" ] || return 0
+    python3 "$SB_ROWS_PATCH" lepas "$SB_ROWS_UI" >/dev/null 2>&1 || true
+}
+
+fix_status_bar_rows() {
+    [ -f "$SB_ROWS_PATCH" ] && [ -d "$SB_ROWS_UI" ] || return 0
+    if [ "${SB_ROWS:-1}" = 0 ]; then
+        unpatch_status_bar_rows
+        return 0
+    fi
+    if python3 "$SB_ROWS_PATCH" pasang "$SB_ROWS_UI"; then
+        info "Tambalan: status bar 2 baris (atur di Ingres Parts > Layar & sentuhan)"
+    else
+        err "Susunan status bar ROM ini berbeda, status bar 2 baris dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 unpatch_source() {
+    unpatch_status_bar_rows
     unpatch_dv_cfg
     unpatch_aod_fade
     unpatch_signing
@@ -475,6 +502,7 @@ patch_source() {
     fix_dolby_vision
     fix_gamekey
     fix_vendor_lineage
+    fix_status_bar_rows
 }
 
 # Sebagian besar source AlphaDroid 17 (remote alpha-gitlab) ada di GitLab. Kalau server
