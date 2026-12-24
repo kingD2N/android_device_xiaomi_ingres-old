@@ -475,6 +475,34 @@ fix_status_bar_rows() {
     return 0
 }
 
+# ---------- Kecerahan otomatis tidak melompat saat naik ----------
+# Lunaris memasang "Don't animate screen brightness when turning the screen on" (2017): transisi
+# dilewati bila kecerahan sekarang tepat 0. Niatnya untuk layar yang baru menyala, tapi 0 juga berarti
+# kecerahan paling redup, jadi di ruang gelap layar langsung melompat terang begitu kena cahaya (naik
+# saja; turunnya tetap halus). Kembali ke syarat AOSP, sama dengan LineageOS. Layar yang baru menyala
+# tetap langsung terang karena transisi memang dilewati selama layar masih tertutup.
+RAMP_FILE="services/core/java/com/android/server/display/RampAnimator.java"
+
+unpatch_brightness_ramp() {
+    grep -qs 'ingres: tidak melompat' "frameworks/base/$RAMP_FILE" || return 0
+    git -C frameworks/base checkout -q -- "$RAMP_FILE" 2>/dev/null || true
+}
+
+fix_brightness_ramp() {
+    local f="frameworks/base/$RAMP_FILE"
+    [ -f "$f" ] || return 0
+    grep -q 'ingres: tidak melompat' "$f" && return 0
+    # Sudah dihapus di source Lunaris: tidak ada yang perlu ditambal.
+    grep -q 'mCurrentValue == 0) {' "$f" || return 0
+    sed -i 's/if (mFirstTime || rate <= 0 || mCurrentValue == 0) {/if (mFirstTime || rate <= 0) { \/\/ ingres: tidak melompat dari kecerahan paling redup/' "$f"
+    if grep -q 'ingres: tidak melompat' "$f"; then
+        info "Tambalan: kecerahan otomatis naik bertahap, tidak melompat dari paling redup"
+    else
+        err "RampAnimator berubah, tambalan kecerahan otomatis dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 unpatch_source() {
     unpatch_dax
     unpatch_spatial_audio
@@ -485,6 +513,7 @@ unpatch_source() {
     unpatch_homepage_parts
     unpatch_jdsp_notif_fixed
     unpatch_status_bar_rows
+    unpatch_brightness_ramp
     unpatch_dolby_spatial_switch
     unpatch_dolby_a17_sepolicy
     unpatch_gboard
@@ -1519,6 +1548,7 @@ patch_source() {
     fix_homepage_parts
     fix_jdsp_notif_fixed
     fix_status_bar_rows
+    fix_brightness_ramp
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
     fix_jamesdsp
