@@ -191,23 +191,17 @@ index 0000000..058ecdc
 +    <string name="bubble_gesture_threshold_reached">Lepas untuk membuka gelembung</string>
 +</resources>
 diff --git a/res/values/cr_arrays.xml b/res/values/cr_arrays.xml
-index 1f88a34..5b95ae1 100644
+index 7344a45..ce3c6cd 100644
 --- a/res/values/cr_arrays.xml
 +++ b/res/values/cr_arrays.xml
-@@ -173,11 +173,13 @@
-     <string-array name="overview_gesture_action_entries">
-         <item>@string/overview_gesture_action_freeform</item>
+@@ -201,2 +201,3 @@
          <item>@string/overview_gesture_action_split_screen</item>
 +        <item>@string/overview_gesture_action_bubble</item>
      </string-array>
- 
-     <string-array name="overview_gesture_action_values" translatable="false">
-         <item>freeform</item>
+@@ -206,2 +207,3 @@
          <item>split_screen</item>
 +        <item>bubble</item>
      </string-array>
- 
-     <string-array name="themed_icon_color_preset_entries">
 diff --git a/res/values/overview_gesture_bubble_strings.xml b/res/values/overview_gesture_bubble_strings.xml
 new file mode 100644
 index 0000000..3c42d5d
