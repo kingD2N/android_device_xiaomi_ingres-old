@@ -43,6 +43,17 @@ CMD="${1:-all}"
 ok()   { echo -e "\033[1;32m[OK]\033[0m $*"; }
 info() { echo -e "\033[1;34m[..]\033[0m $*"; }
 err()  { echo -e "\033[1;31m[GAGAL]\033[0m $*" >&2; }
+
+# repo: /usr/bin/repo di server versi lama dan tidak bisa diperbarui (bukan milik akun ini), jadi
+# muncul "A new version of repo ... The launcher is not writable". Pakai launcher terbaru dari
+# .repo/repo/repo (disalin ke ~/bin/repo); bila belum ada, repo bawaan server.
+repo() {
+    local l="$HOME/bin/repo" n="${SRC:-.}/.repo/repo/repo"
+    if [ -f "$n" ] && ! cmp -s "$n" "$l" 2>/dev/null; then
+        mkdir -p "$HOME/bin" && cp -f "$n" "$l" && chmod +x "$l"
+    fi
+    if [ -x "$l" ]; then "$l" "$@"; else command repo "$@"; fi
+}
 # Penjaga kunci tanda tangan (20/12/2026). Semua ROM ingres ditandatangani kunci yang sama
 # (~/.ingres-keys) supaya setiap update bisa di-dirty flash. Dulu folder kunci yang kosong (server
 # baru, backup belum dipulihkan) membuat skrip diam-diam membuat kunci BARU: ROM jadi bootloop kalau
