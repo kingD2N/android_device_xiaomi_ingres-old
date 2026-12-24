@@ -14,7 +14,7 @@
 #
 # Pengaturan (opsional, isi sebelum perintah, contoh: VARIANT=userdebug bash build-uwu.sh):
 #   SRC=~/uwu          folder source
-#   JOBS=<angka>       jumlah job build (default: otomatis dari CPU & RAM)
+#   JOBS=<angka>       jumlah job build (default: tanpa batas, semua core)
 #   RBE=1              paksa pakai remote build (RBE) server
 #   RBE=0              matikan RBE (melepas env server; server bisa menghentikan build)
 #                      bawaan: env server tidak disentuh
@@ -287,7 +287,7 @@ fix_gamekey() {
     [ -d "$g" ] || return 0
     if [ ! -f "$g/third_party/cpp/evdev/Android.bp" ]; then
         info "Mengambil libevdev untuk GameKeys"
-        repo sync -c -j1 --force-sync "$g/third_party/cpp/evdev" || true
+        repo sync -c --force-sync "$g/third_party/cpp/evdev" || true
     fi
     [ -f "$g/third_party/cpp/evdev/Android.bp" ] || { err "libevdev GameKeys tidak ada ($g/third_party/cpp/evdev)"; exit 1; }
     if grep -qs 'vendor_available *: *true' "$g"/third_party/rust/*/Android.bp; then
@@ -894,7 +894,7 @@ do_sync() {
     local n rc synced=0 cfail d slog="$HOME/sync-uwu.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
-        repo sync -c -j8 --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
+        repo sync -c --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
         rc=${PIPESTATUS[0]}
         if [ "$rc" -eq 0 ]; then synced=1; break; fi
         # Checkout gagal (mis. sync sebelumnya terputus: index.lock tertinggal / checkout
@@ -935,7 +935,7 @@ do_sync() {
         || ! [ -f kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config ]; then
         restore_leftovers
         info "Mengulang sync repo ingres yang belum lengkap"
-        repo sync -c -j1 --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres kernel/xiaomi/sm8450 || true
+        repo sync -c --force-sync device/xiaomi/ingres device/xiaomi/sm8450-common vendor/xiaomi/ingres kernel/xiaomi/sm8450 || true
     fi
     restore_leftovers
     move_leftovers
@@ -1013,7 +1013,7 @@ print(bad)')
     # buang hasil compile modul itu
     if [ -f "$LOG" ] && grep -q "kotlin-ksp-client-lib\|devtools.ksp.impl" "$LOG"; then
         info "Build lalu gagal di KSP: sync ulang external/ksp & external/kotlinc"
-        repo sync -c -j4 --force-sync --no-tags --no-clone-bundle external/ksp external/kotlinc >/dev/null 2>&1 \
+        repo sync -c --force-sync --no-tags --no-clone-bundle external/ksp external/kotlinc >/dev/null 2>&1 \
             || err "sync external/ksp gagal (lanjut build)"
         rm -rf "$d/build/soong/cmd/kotlinc_incremental" "$d/external/ksp"
     fi
@@ -1137,10 +1137,10 @@ do_build() {
 
     local jobs ram_gb
     ram_gb=$(free -g | awk '/^Mem:/{print $2}')
-    jobs=${JOBS:-$(( ram_gb / 2 ))}
-    [ "$jobs" -gt "$(nproc)" ] && jobs=$(nproc)
-    [ "$jobs" -lt 2 ] && jobs=2
-    info "Build dengan $jobs job (RAM ${ram_gb} GB, CPU $(nproc) core)"
+    # Jumlah job tidak dibatasi (permintaan pemilik server): sistem build memakai semua core.
+    # JOBS=<angka> hanya dipakai bila diisi sendiri di depan perintah.
+    jobs=${JOBS:-}
+    if [ -n "$jobs" ]; then info "Build dengan $jobs job (diisi JOBS; RAM ${ram_gb} GB, CPU $(nproc) core)"; else info "Build dengan job otomatis tanpa batas (RAM ${ram_gb} GB, CPU $(nproc) core)"; fi
 
     restore_leftovers
     move_leftovers
@@ -1228,7 +1228,7 @@ do_build() {
     fi
     echo "$rbe_state" > .rbe-ingres
     # uwuAOSP tidak punya "m bacon": paket OTA dari m otapackage (uwu_ingres-ota.zip)
-    m otapackage -j"$jobs" 2>&1 | tee "$LOG"
+    m otapackage ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
     if [ "${rbe_state%% *}" = off ] && grep -q "/rewrapper " "$LOG"; then
         err "Perintah build masih memakai rewrapper (RBE) walau RBE mati. Screenshot info di bawah ini:"
