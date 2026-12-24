@@ -41,6 +41,17 @@ CMD="${1:-all}"
 ok()   { echo -e "\033[1;32m[OK]\033[0m $*"; }
 info() { echo -e "\033[1;34m[..]\033[0m $*"; }
 err()  { echo -e "\033[1;31m[GAGAL]\033[0m $*" >&2; }
+
+# repo: /usr/bin/repo di server versi lama dan tidak bisa diperbarui (bukan milik akun ini), jadi
+# muncul "A new version of repo ... The launcher is not writable". Pakai launcher terbaru dari
+# .repo/repo/repo (disalin ke ~/bin/repo); bila belum ada, repo bawaan server.
+repo() {
+    local l="$HOME/bin/repo" n="${SRC:-.}/.repo/repo/repo"
+    if [ -f "$n" ] && ! cmp -s "$n" "$l" 2>/dev/null; then
+        mkdir -p "$HOME/bin" && cp -f "$n" "$l" && chmod +x "$l"
+    fi
+    if [ -x "$l" ]; then "$l" "$@"; else command repo "$@"; fi
+}
 # Penjaga kunci tanda tangan (20/12/2026). Semua ROM ingres ditandatangani kunci yang sama
 # (~/.ingres-keys) supaya setiap update bisa di-dirty flash. Dulu folder kunci yang kosong (server
 # baru, backup belum dipulihkan) membuat skrip diam-diam membuat kunci BARU: ROM jadi bootloop kalau
@@ -304,14 +315,84 @@ fix_dolby_vision() {
 # Patch disimpan di device tree.
 L3_DIR=packages/apps/Launcher3
 L3_PATCH="$SRC/device/xiaomi/ingres/patches/launcher3/0001-recents-freeform-gesture.patch"
+L3_NEW=quickstep/src/com/android/quickstep/util/RecentsFreeformGesture.java
+L3_PREFS_XML=res/xml/launcher_recents_preferences.xml
+L3_PREFS_KT=src/com/android/launcher3/LauncherPrefs.kt
 fix_launcher3_bubble() {
     [ -f "$L3_PATCH" ] && [ -f "$L3_DIR/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java" ] || return 0
-    git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null && return 0   # sudah terpasang
-    if git -C "$L3_DIR" apply "$L3_PATCH"; then
+    [ -f "$L3_DIR/$L3_NEW" ] && return 0   # sudah terpasang
+    if git -C "$L3_DIR" apply "$L3_PATCH" 2>/dev/null; then
         info "Tambalan: Launcher3 geser ke atas -> gelembung aplikasi"
+        return 0
+    fi
+    # Launcher3 ROM ini berbeda dari crDroid: kode inti dipasang dari patch, sedangkan konstanta
+    # LauncherPrefs dan sakelar pengaturannya disisipkan ke file milik ROM ini.
+    if git -C "$L3_DIR" apply --exclude="$L3_PREFS_XML" --exclude="$L3_PREFS_KT" "$L3_PATCH" 2>/dev/null &&
+        python3 - "$L3_DIR" "$L3_PATCH" "$L3_PREFS_XML" "$L3_PREFS_KT" <<'PY'
+import os, re, sys
+d, patch, xml_rel, kt_rel = sys.argv[1:5]
+mark = "ingres: gelembung aplikasi"
+# Blok pengaturan diambil dari patch (baris '+' bagian XML pengaturan).
+lines = open(patch).read().split("\n")
+blk, on = [], False
+for l in lines:
+    if l.startswith("diff --git"):
+        on = l.endswith(xml_rel)
+        continue
+    if on and l.startswith("+") and not l.startswith("+++"):
+        blk.append(l[1:])
+blk = [l for l in blk if l.strip()]
+if not blk or "PreferenceCategory" not in blk[0]:
+    sys.exit("blok pengaturan tidak ditemukan di patch")
+# LauncherPrefs.kt: dua konstanta setelah item backedUpItem satu baris yang pertama.
+kt = os.path.join(d, kt_rel)
+s = open(kt).read()
+m = re.search(r"^( *)@JvmField val \w+ = backedUpItem\([^\n]*\)\s*$", s, re.M)
+if not m:
+    sys.exit("LauncherPrefs.kt: titik sisip tidak ketemu")
+ind = m.group(1)
+add = (f"\n{ind}// {mark}\n"
+       f"{ind}@JvmField\n{ind}val RECENTS_FREEFORM_GESTURE = backedUpItem(\"pref_recents_freeform_gesture\", false)\n"
+       f"{ind}@JvmField\n{ind}val RECENTS_FREEFORM_THRESHOLD = backedUpItem(\"pref_recents_freeform_threshold\", \"60\")")
+s = s[:m.end()] + add + s[m.end():]
+open(kt, "w").write(s)
+# Sakelar: halaman Recents bila ada, kalau tidak halaman utama pengaturan Launcher.
+for rel in (xml_rel, "res/xml/launcher_preferences.xml"):
+    x = os.path.join(d, rel)
+    if os.path.exists(x):
+        break
+else:
+    sys.exit("file pengaturan Launcher3 tidak ada")
+t = open(x).read()
+end = "</androidx.preference.PreferenceScreen>"
+i = t.rfind(end)  # tag penutup layar utama (bisa ada layar bersarang di dalamnya)
+if "xmlns:launcher=" not in t or i < 0 or t[i + len(end):].strip():
+    sys.exit(rel + ": bentuk tidak dikenal")
+t = t[:i] + f"    <!-- {mark} -->\n" + "\n".join(blk) + "\n\n" + t[i:]
+open(x, "w").write(t)
+PY
+    then
+        info "Tambalan: Launcher3 geser ke atas -> gelembung aplikasi (disesuaikan Launcher3 ROM ini)"
     else
+        unpatch_launcher3_bubble
         err "Tambalan Launcher3 gelembung tidak cocok lagi (Launcher3 berubah), dilewati"
     fi
+    return 0
+}
+unpatch_launcher3_bubble() {
+    [ -d "$L3_DIR" ] || return 0
+    if [ -f "$L3_PATCH" ] && git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null; then
+        git -C "$L3_DIR" apply -R "$L3_PATCH" || true
+        return 0
+    fi
+    # Versi disesuaikan: kembalikan file milik ROM, hapus file baru dari patch.
+    git -C "$L3_DIR" checkout -q -- quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java \
+        "$L3_PREFS_KT" 2>/dev/null || true
+    git -C "$L3_DIR" checkout -q -- "$L3_PREFS_XML" 2>/dev/null || true
+    git -C "$L3_DIR" checkout -q -- res/xml/launcher_preferences.xml 2>/dev/null || true
+    rm -f "$L3_DIR/$L3_NEW" "$L3_DIR/res/values/freeform_gesture_strings.xml" \
+        "$L3_DIR/res/values-in/freeform_gesture_strings.xml"
+    return 0
 }
 
 # FPS per aplikasi: Pengaturan > Tampilan > "Refresh rate per aplikasi".
@@ -378,9 +459,7 @@ unpatch_source() {
     unpatch_per_app_refresh_rate
     git -C hardware/qcom-caf/sm8450/display checkout -q -- composer/hwc_display.cpp 2>/dev/null || true
     git -C vendor/xiaomi/gamekey checkout -q -- third_party/rust daemon/src 2>/dev/null || true
-    if [ -f "$L3_PATCH" ] && git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null; then
-        git -C "$L3_DIR" apply -R "$L3_PATCH" || true
-    fi
+    unpatch_launcher3_bubble
 }
 # AOD memudar halus sebelum layar mati (gaya HyperOS), mis. saat batas waktu/jadwal AOD habis.
 # Sama dengan tambalan AxionOS yang sudah diuji; dilewati otomatis bila source ROM berbeda.
