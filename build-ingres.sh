@@ -8,9 +8,9 @@
 #   bash build-ingres.sh clean      # hapus hasil build lama (out/) lalu berhenti
 #   bash build-ingres.sh status     # lihat progres build yang sedang jalan
 #
-# Pengaturan (opsional, isi sebelum perintah, contoh: JOBS=8 bash build-ingres.sh):
+# Pengaturan (opsional, isi sebelum perintah, contoh: GOFILE=0 bash build-ingres.sh):
 #   SRC=~/los24        folder source
-#   JOBS=<angka>       jumlah job build (default: otomatis dari CPU & RAM)
+#   JOBS=<angka>       jumlah job build (default: tanpa batas, semua core)
 #   VARIANT=userdebug  userdebug / user / eng
 
 set -uo pipefail
@@ -104,7 +104,7 @@ fix_gamekey() {
     [ -d "$g" ] || return 0
     if [ ! -f "$g/third_party/cpp/evdev/Android.bp" ]; then
         info "Mengambil libevdev untuk GameKeys"
-        repo sync -c -j1 --force-sync "$g/third_party/cpp/evdev" || true
+        repo sync -c --force-sync "$g/third_party/cpp/evdev" || true
     fi
     [ -f "$g/third_party/cpp/evdev/Android.bp" ] || { err "libevdev GameKeys tidak ada ($g/third_party/cpp/evdev)"; exit 1; }
     if grep -qs 'vendor_available *: *true' "$g"/third_party/rust/*/Android.bp; then
@@ -135,7 +135,7 @@ do_sync() {
     local n
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
-        if repo sync -c -j8 --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune; then
+        if repo sync -c --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune; then
             break
         fi
         [ "$n" -eq 3 ] && { err "repo sync gagal 3 kali. Coba lagi nanti: bash $SCRIPT sync"; exit 1; }
@@ -146,7 +146,7 @@ do_sync() {
     if ! ls vendor/xiaomi/ingres/modem/modem.img.part00 >/dev/null 2>&1 \
         || ! [ -f kernel/xiaomi/sm8450/arch/arm64/configs/vendor/ingres_GKI.config ]; then
         info "Mengulang sync repo ingres yang belum lengkap"
-        repo sync -c -j1 --force-sync device/xiaomi/ingres vendor/xiaomi/ingres kernel/xiaomi/sm8450 || true
+        repo sync -c --force-sync device/xiaomi/ingres vendor/xiaomi/ingres kernel/xiaomi/sm8450 || true
     fi
     patch_source
     ok "Source siap di $SRC"
@@ -159,10 +159,10 @@ do_build() {
 
     local jobs ram_gb
     ram_gb=$(free -g | awk '/^Mem:/{print $2}')
-    jobs=${JOBS:-$(( ram_gb / 2 ))}
-    [ "$jobs" -gt "$(nproc)" ] && jobs=$(nproc)
-    [ "$jobs" -lt 2 ] && jobs=2
-    info "Build dengan $jobs job (RAM ${ram_gb} GB, CPU $(nproc) core)"
+    # Jumlah job tidak dibatasi (permintaan pemilik server): sistem build memakai semua core.
+    # JOBS=<angka> hanya dipakai bila diisi sendiri di depan perintah.
+    jobs=${JOBS:-}
+    if [ -n "$jobs" ]; then info "Build dengan $jobs job (diisi JOBS; RAM ${ram_gb} GB, CPU $(nproc) core)"; else info "Build dengan job otomatis tanpa batas (RAM ${ram_gb} GB, CPU $(nproc) core)"; fi
 
     patch_source
     set +u   # envsetup.sh / breakfast memakai variabel yang belum diisi
@@ -172,7 +172,7 @@ do_build() {
 
     local start rc
     start=$(date +%s)
-    m bacon -j"$jobs" 2>&1 | tee "$LOG"
+    m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
     echo "Durasi: $(( ($(date +%s) - start) / 60 )) menit"
 
