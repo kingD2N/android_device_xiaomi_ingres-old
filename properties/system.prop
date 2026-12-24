@@ -12,3 +12,6 @@ sys.ingres.parts.dolby_listener=0
 
 # Ingres Parts: ROM punya animasi charger sendiri, animasi charger Ingres Parts disembunyikan
 sys.ingres.parts.rom_charge_anim=1
+
+# Ingres Parts: mesin animasi layar mati ROM ini mengenal 6 gaya pertama
+sys.ingres.parts.screen_off_styles=6
