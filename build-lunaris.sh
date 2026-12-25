@@ -1191,9 +1191,13 @@ PY
         err "JamesDSP: entri Dolby di audio_effects.xml tidak bisa dibuang (efek Dolby gagal dibuat, suara tetap jalan)"
     fi
     if [ -d "$JDSP_ASSETS" ] && python3 - "$JDSP_APK" "$JDSP_ASSETS" <<'PY'
+import hashlib
 import os
+import re
+import struct
 import sys
 import zipfile
+import zlib
 
 apk, assets = sys.argv[1], sys.argv[2]
 OLD = "android.intent.category.LAUNCHER".encode("utf-16-le")
@@ -1203,6 +1207,56 @@ man = src.read("AndroidManifest.xml")
 if man.count(OLD) != 1:
     sys.exit("AndroidManifest JamesDSP tidak dikenali (kategori LAUNCHER)")
 man = man.replace(OLD, NEW)
+
+
+def quiet_toast(dex):
+    """Buang toast debug "JDSP load fail (session=...)" di RootSessionDatabase.createSession.
+
+    Track jalur cepat/direct (suara game, mis. Mobile Legends) memang ditolak AudioFlinger untuk
+    efek software; suaranya tetap keluar tanpa efek. Panggilan toast$default (void) diganti nop.
+    """
+    u4 = lambda o: struct.unpack_from("<I", dex, o)[0]
+
+    def string(i):
+        o = u4(u4(0x3C) + 4 * i)
+        while dex[o] & 0x80:             # panjang utf16 (uleb128)
+            o += 1
+        return dex[o + 1:dex.index(b"\0", o + 1)]
+
+    want = b"JDSP load fail (session="
+    ids = [i for i in range(u4(0x38)) if string(i) == want]
+    if len(ids) != 1 or ids[0] > 0xFFFF:
+        return None
+    hits = []
+    call = re.compile(rb"\x77\x06(..)\x03\x00\x11\x02", re.S)   # invoke-static/range {v3..v8}; return-object v2
+    load = b"\x1a\x00" + struct.pack("<H", ids[0])               # const-string v0
+    at = dex.find(load, u4(0x6C))
+    while at >= 0:
+        for m in call.finditer(dex, at, at + 80):
+            meth = u4(0x5C) + 8 * struct.unpack("<H", m.group(1))[0]
+            if (at - m.start()) % 2 == 0 and string(u4(meth + 4)) == b"toast$default":
+                hits.append(m.start())
+        at = dex.find(load, at + 2)
+    if len(hits) != 1:
+        return None
+    out = bytearray(dex)
+    out[hits[0]:hits[0] + 6] = bytes(6)
+    out[12:32] = hashlib.sha1(out[32:]).digest()
+    out[8:12] = struct.pack("<I", zlib.adler32(out[12:]))
+    return bytes(out)
+
+
+quiet = {}
+for n in src.namelist():
+    if re.fullmatch(r"classes\d*\.dex", n):
+        d = src.read(n)
+        if b"JDSP load fail (session=" in d:
+            d = quiet_toast(d)
+            if d:
+                quiet[n] = d
+if len(quiet) != 1:
+    quiet = {}
+    print("[GAGAL] JamesDSP: toast 'JDSP load fail' tidak dikenali, dibiarkan (APK tetap dipakai)", file=sys.stderr)
 extra = {}
 for root, _, files in os.walk(assets):
     for f in sorted(files):
@@ -1213,7 +1267,7 @@ with zipfile.ZipFile(tmp, "w") as out:
     for info in src.infolist():
         if info.filename in extra:
             continue
-        data = man if info.filename == "AndroidManifest.xml" else src.read(info)
+        data = man if info.filename == "AndroidManifest.xml" else quiet.get(info.filename) or src.read(info)
         zi = zipfile.ZipInfo(info.filename, info.date_time)
         zi.compress_type = info.compress_type        # .so tetap tidak dikompres (extractNativeLibs=false)
         zi.external_attr = info.external_attr
@@ -1226,7 +1280,7 @@ src.close()
 os.replace(tmp, apk)
 PY
     then
-        info "Tambalan: JamesDSP tanpa ikon di layar aplikasi (buka dari Ingres Parts) + file preset ingres"
+        info "Tambalan: JamesDSP tanpa ikon di layar aplikasi (buka dari Ingres Parts), tanpa toast 'JDSP load fail' di game + file preset ingres"
     else
         err "JamesDSP: APK tidak bisa ditambal (ikon tetap muncul di layar aplikasi)"
         unpatch_jamesdsp
