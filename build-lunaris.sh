@@ -496,6 +496,27 @@ fix_per_app_dpi() {
     return 0
 }
 
+# ---------- Gelembung (Ingres Parts) ----------
+# Tambalannya ada di repo Ingres Parts (bubbles/patch.py): jumlah gelembung 5-50, baris gelembung yang
+# bisa digeser, dan garis tepi. Tanpa setelan, gelembung sama dengan bawaan Lunaris.
+BUBBLES_PATCH="packages/apps/IngresParts/bubbles/patch.py"
+BUBBLES_FW="frameworks/base"
+
+unpatch_bubbles() {
+    [ -f "$BUBBLES_PATCH" ] && [ -d "$BUBBLES_FW" ] || return 0
+    python3 "$BUBBLES_PATCH" lepas "$BUBBLES_FW" >/dev/null 2>&1 || true
+}
+
+fix_bubbles() {
+    [ -f "$BUBBLES_PATCH" ] && [ -d "$BUBBLES_FW" ] || return 0
+    if python3 "$BUBBLES_PATCH" pasang "$BUBBLES_FW"; then
+        info "Tambalan: jumlah gelembung dan garis tepi (atur di Ingres Parts > Layar & sentuhan)"
+    else
+        err "Gelembung Lunaris berubah, tambalan gelembung dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 # ---------- Telepon menjeda musik walau multi audio menyala ----------
 # Dengan "multi audio" menyala, requestAudioFocus Lunaris langsung menjawab "diberikan" tanpa mencatat
 # apa pun. Akibatnya saat ada telepon tidak ada aplikasi yang diberi tahu untuk berhenti: musik terus
@@ -690,6 +711,7 @@ unpatch_source() {
     unpatch_jdsp_notif_fixed
     unpatch_status_bar_rows
     unpatch_per_app_dpi
+    unpatch_bubbles
     unpatch_brightness_ramp
     unpatch_call_multi_audio
     unpatch_dolby_spatial_switch
@@ -1781,6 +1803,7 @@ patch_source() {
     fix_jdsp_notif_fixed
     fix_status_bar_rows
     fix_per_app_dpi
+    fix_bubbles
     fix_brightness_ramp
     fix_call_multi_audio
     fix_dolby_spatial_switch
