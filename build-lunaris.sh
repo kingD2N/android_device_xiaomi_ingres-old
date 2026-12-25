@@ -475,6 +475,27 @@ fix_status_bar_rows() {
     return 0
 }
 
+# ---------- DPI per aplikasi (Ingres Parts) ----------
+# Tambalannya ada di repo Ingres Parts (perappdpi/patch.py): density, lebar-dp minimal, dan skala
+# font per aplikasi. Aplikasi yang tidak diatur sama dengan bawaan Lunaris.
+DPI_PATCH="packages/apps/IngresParts/perappdpi/patch.py"
+DPI_FW="frameworks/base"
+
+unpatch_per_app_dpi() {
+    [ -f "$DPI_PATCH" ] && [ -d "$DPI_FW" ] || return 0
+    python3 "$DPI_PATCH" lepas "$DPI_FW" >/dev/null 2>&1 || true
+}
+
+fix_per_app_dpi() {
+    [ -f "$DPI_PATCH" ] && [ -d "$DPI_FW" ] || return 0
+    if python3 "$DPI_PATCH" pasang "$DPI_FW"; then
+        info "Tambalan: DPI per aplikasi (atur di Ingres Parts > Layar & sentuhan)"
+    else
+        err "frameworks/base Lunaris berubah, DPI per aplikasi dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 # ---------- Kecerahan otomatis tidak melompat saat naik ----------
 # Lunaris memasang "Don't animate screen brightness when turning the screen on" (2017): transisi
 # dilewati bila kecerahan sekarang tepat 0. Niatnya untuk layar yang baru menyala, tapi 0 juga berarti
@@ -513,6 +534,7 @@ unpatch_source() {
     unpatch_homepage_parts
     unpatch_jdsp_notif_fixed
     unpatch_status_bar_rows
+    unpatch_per_app_dpi
     unpatch_brightness_ramp
     unpatch_dolby_spatial_switch
     unpatch_dolby_a17_sepolicy
@@ -1548,6 +1570,7 @@ patch_source() {
     fix_homepage_parts
     fix_jdsp_notif_fixed
     fix_status_bar_rows
+    fix_per_app_dpi
     fix_brightness_ramp
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy

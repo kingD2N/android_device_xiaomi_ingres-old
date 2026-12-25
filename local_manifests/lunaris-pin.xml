@@ -2,8 +2,9 @@
 <!--
     Kunci sementara Lunaris 16.2. Tanggal 24/12/2026 Lunaris mengunggah update besar ke 17 repo,
     tetapi frameworks/base belum disusul, sehingga build gagal (mis. axion-sdk/ax_blur mencari
-    BackgroundBlurDrawable.setLiquidGlass). Berkas ini menahan 17 repo itu di commit terakhir yang
-    seumur dengan frameworks/base di bawah.
+    BackgroundBlurDrawable.setLiquidGlass). Berkas ini menahan repo-repo itu di commit terakhir yang
+    seumur dengan frameworks/base di bawah. 25/12/2026: ditambah OptimizationEngine (mencari
+    OptimizationManager.getDiagnostics).
 
     build-lunaris.sh hanya memakai berkas ini selama frameworks/base Lunaris masih di commit ini;
     begitu Lunaris mengunggah frameworks/base yang baru, semua kembali memakai versi terbaru.
@@ -21,6 +22,7 @@
   <extend-project name="Lunaris-AOSP/packages_apps_Launcher3" path="packages/apps/Launcher3" revision="17ee8de386ad4a468a4d500da3f3735be9bcf0b4" /> <!-- 2026-12-11 -->
   <extend-project name="Lunaris-AOSP/packages_apps_LockStyles" path="packages/apps/LockStyles" revision="a69b048c8d2a08adea628d950ad298d55a621fac" /> <!-- 2026-12-10 -->
   <extend-project name="Lunaris-AOSP/packages_apps_LunarisMonet" path="packages/apps/LunarisMonet" revision="bb49f9c0aedc4ef8a7865cc3ca82ce7dd30d7db2" /> <!-- 2026-10-29 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_OptimizationEngine" path="packages/apps/OptimizationEngine" revision="ea990e9e5d7e8751ddd83635620ee742c9c19fd4" /> <!-- 2026-11-26 -->
   <extend-project name="Lunaris-AOSP/packages_apps_Sandbox" path="packages/apps/Sandbox" revision="3b6d28f7a55fd3acc8436636a1fc6dfc98382f26" /> <!-- 2026-12-06 -->
   <extend-project name="Lunaris-AOSP/packages_apps_Settings" path="packages/apps/Settings" revision="708e09e5032c33f7881fde776687621a6e4c8a9a" /> <!-- 2026-12-04 -->
   <extend-project name="Lunaris-AOSP/packages_apps_Updater" path="packages/apps/Updater" revision="88a49720882a6e4628759bf485ca5450cc26f7eb" /> <!-- 2026-11-10 -->
