@@ -456,8 +456,35 @@ fix_status_bar_rows() {
     return 0
 }
 
+# ---------- DPI per aplikasi (Ingres Parts) ----------
+# Tambalannya ada di repo Ingres Parts (perappdpi/patch.py): density, lebar-dp minimal, dan skala
+# font per aplikasi. Susunan frameworks/base diperiksa dulu; aplikasi yang tidak diatur sama dengan
+# bawaan ROM. APP_DPI=0 = bangun tanpa tambalan ini.
+DPI_PATCH="packages/apps/IngresParts/perappdpi/patch.py"
+DPI_FW="frameworks/base"
+
+unpatch_per_app_dpi() {
+    [ -f "$DPI_PATCH" ] && [ -d "$DPI_FW" ] || return 0
+    python3 "$DPI_PATCH" lepas "$DPI_FW" >/dev/null 2>&1 || true
+}
+
+fix_per_app_dpi() {
+    [ -f "$DPI_PATCH" ] && [ -d "$DPI_FW" ] || return 0
+    if [ "${APP_DPI:-1}" = 0 ]; then
+        unpatch_per_app_dpi
+        return 0
+    fi
+    if python3 "$DPI_PATCH" pasang "$DPI_FW"; then
+        info "Tambalan: DPI per aplikasi (atur di Ingres Parts > Layar & sentuhan)"
+    else
+        err "frameworks/base ROM ini berbeda, DPI per aplikasi dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 unpatch_source() {
     unpatch_status_bar_rows
+    unpatch_per_app_dpi
     unpatch_dax
     unpatch_remote_buttons
     unpatch_spatial_audio
@@ -1001,6 +1028,7 @@ patch_source() {
     fix_music_effect_output
     fix_spatial_upmix
     fix_status_bar_rows
+    fix_per_app_dpi
 }
 
 # ------------------------------------------------------------------ sync
