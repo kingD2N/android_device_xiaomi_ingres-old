@@ -498,7 +498,8 @@ fix_per_app_dpi() {
 
 # ---------- Gelembung (Ingres Parts) ----------
 # Tambalannya ada di repo Ingres Parts (bubbles/patch.py): jumlah gelembung 5-50, baris gelembung yang
-# bisa digeser, dan garis tepi. Tanpa setelan, gelembung sama dengan bawaan Lunaris.
+# bisa digeser, dan garis tepi. Susunan frameworks/base diperiksa dulu; tanpa setelan, gelembung sama
+# dengan bawaan ROM. BUBBLES=0 = bangun tanpa tambalan ini.
 BUBBLES_PATCH="packages/apps/IngresParts/bubbles/patch.py"
 BUBBLES_FW="frameworks/base"
 
@@ -509,10 +510,14 @@ unpatch_bubbles() {
 
 fix_bubbles() {
     [ -f "$BUBBLES_PATCH" ] && [ -d "$BUBBLES_FW" ] || return 0
+    if [ "${BUBBLES:-1}" = 0 ]; then
+        unpatch_bubbles
+        return 0
+    fi
     if python3 "$BUBBLES_PATCH" pasang "$BUBBLES_FW"; then
         info "Tambalan: jumlah gelembung dan garis tepi (atur di Ingres Parts > Layar & sentuhan)"
     else
-        err "Gelembung Lunaris berubah, tambalan gelembung dilewati (ROM tetap bisa di-build)"
+        err "frameworks/base ROM ini berbeda, tambalan gelembung dilewati (ROM tetap bisa di-build)"
     fi
     return 0
 }
