@@ -496,6 +496,161 @@ fix_per_app_dpi() {
     return 0
 }
 
+# ---------- Telepon menjeda musik walau multi audio menyala ----------
+# Dengan "multi audio" menyala, requestAudioFocus Lunaris langsung menjawab "diberikan" tanpa mencatat
+# apa pun. Akibatnya saat ada telepon tidak ada aplikasi yang diberi tahu untuk berhenti: musik terus
+# berbunyi dan ikut pindah ke earpiece bersama suara penelepon. Kini permintaan fokus dicatat, telepon
+# (seluler, WhatsApp, dll.) menjedanya, lalu mengembalikannya sesudah telepon ditutup. Antar aplikasi
+# tetap boleh berbunyi bersamaan. Multi audio mati = sama dengan bawaan.
+FOCUS_FILE="services/core/java/com/android/server/audio/MediaFocusControl.java"
+FOCUS_MARK="ingres: telepon tetap menjeda multi audio"
+
+unpatch_call_multi_audio() {
+    grep -qs "$FOCUS_MARK" "frameworks/base/$FOCUS_FILE" || return 0
+    git -C frameworks/base checkout -q -- "$FOCUS_FILE" 2>/dev/null || true
+}
+
+fix_call_multi_audio() {
+    local f="frameworks/base/$FOCUS_FILE"
+    [ -f "$f" ] || return 0
+    unpatch_call_multi_audio
+    if python3 - "$f" "$FOCUS_MARK" <<'PY'
+import sys
+
+p, mark = sys.argv[1], sys.argv[2]
+s = open(p, encoding="utf-8").read()
+
+
+def ganti(lama, baru):
+    global s
+    if s.count(lama) != 1:
+        sys.exit("MediaFocusControl tidak cocok: " + lama.strip().splitlines()[0])
+    s = s.replace(lama, baru)
+
+
+ganti("""        if (mMultiAudioFocusEnabled) {
+            return AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
+        new MediaMetrics.Item(mMetricsId)
+""", """        // %s
+        final boolean ingresCall = ingresIsCallFocus(aa, clientId);
+        if (mMultiAudioFocusEnabled && !ingresCall) {
+            final int multiResult = ingresMultiFocus(aa, focusChangeHint, cb, fd, clientId,
+                    callingPackageName, flags, sdk, testUid);
+            if (multiResult != INGRES_FOCUS_NOT_HANDLED) {
+                return multiResult;
+            }
+        }
+        new MediaMetrics.Item(mMetricsId)
+""" % mark)
+
+ganti("""            if (mMultiAudioFocusEnabled
+                    && (focusChangeHint == AudioManager.AUDIOFOCUS_GAIN)) {
+""", """            if (mMultiAudioFocusEnabled && !ingresCall && !focusGrantDelayed
+                    && (focusChangeHint == AudioManager.AUDIOFOCUS_GAIN)) {
+""")
+
+ganti("""                    if (isLockedFocusOwner(multifr) || mFocusStack.empty()) {
+                        multifr.handleFocusGain(AudioManager.AUDIOFOCUS_GAIN);
+""", """                    // Hanya yang tadi dijeda telepon, supaya aplikasi yang dijeda sendiri oleh
+                    // pengguna tidak ikut berbunyi.
+                    if (multifr.toAudioFocusInfo().getLossReceived() != AudioManager.AUDIOFOCUS_NONE
+                            && (isLockedFocusOwner(multifr) || !ingresCallFocusHeld())) {
+                        multifr.handleFocusGain(AudioManager.AUDIOFOCUS_GAIN);
+""")
+
+ganti("""            Log.i(TAG, "Multi audio focus " + (mMultiAudioFocusEnabled ? "enabled" : "disabled"));
+""", """            Log.i(TAG, "Multi audio focus " + (mMultiAudioFocusEnabled ? "enabled" : "disabled"));
+            if (!mMultiAudioFocusEnabled) {
+                // Catatan lama tidak dipakai lagi, jangan sampai hidup kembali saat dinyalakan.
+                synchronized (mAudioFocusLock) {
+                    for (FocusRequester fr : mMultiAudioFocusList) {
+                        fr.release();
+                    }
+                    mMultiAudioFocusList.clear();
+                }
+            }
+""")
+
+awal = s.index("    protected int requestAudioFocus(@NonNull AudioAttributes aa, int focusChangeHint")
+komentar = s.rfind("\n    /**", 0, awal)
+if komentar < 0 or s[komentar:awal].count("*/") != 1 or "}" in s[s.index("*/", komentar):awal]:
+    komentar = s.rfind("\n", 0, awal)
+s = s[:komentar] + """
+    private static final int INGRES_FOCUS_NOT_HANDLED = -1;
+
+    /** Dering dan percakapan: Telecom, atau aplikasi telepon internet yang meminta sendiri. */
+    private static boolean ingresIsCallFocus(AudioAttributes aa, String clientId) {
+        if (AudioSystem.IN_VOICE_COMM_FOCUS_ID.equals(clientId)) {
+            return true;
+        }
+        final int usage = aa.getUsage();
+        return usage == AudioAttributes.USAGE_VOICE_COMMUNICATION
+                || usage == AudioAttributes.USAGE_NOTIFICATION_RINGTONE;
+    }
+
+    @GuardedBy("mAudioFocusLock")
+    private boolean ingresCallFocusHeld() {
+        for (FocusRequester fr : mFocusStack) {
+            if (ingresIsCallFocus(fr.toAudioFocusInfo().getAttributes(), fr.getClientId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Multi audio: semua aplikasi boleh berbunyi bersamaan, tetapi dicatat supaya telepon bisa
+     * menjedanya. Selama telepon berlangsung aturan Android biasa yang berlaku.
+     */
+    private int ingresMultiFocus(AudioAttributes aa, int focusChangeHint, IBinder cb,
+            IAudioFocusDispatcher fd, String clientId, String callingPackageName, int flags,
+            int sdk, int testUid) {
+        synchronized (mAudioFocusLock) {
+            if (mFocusPolicy != null) {
+                return AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            }
+            if (!canReassignAudioFocus()) {
+                return INGRES_FOCUS_NOT_HANDLED;
+            }
+            final AudioFocusDeathHandler afdh = new AudioFocusDeathHandler(cb);
+            try {
+                cb.linkToDeath(afdh, 0);
+            } catch (RemoteException e) {
+                return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
+            }
+            removeFocusStackEntry(clientId, false /* signal */, false /*notifyFocusFollowers*/);
+
+            final int uid = (flags == AudioManager.AUDIOFOCUS_FLAG_TEST)
+                    ? testUid : Binder.getCallingUid();
+            // Dalam satu aplikasi, permintaan tetap yang baru menggantikan yang lama.
+            final Iterator<FocusRequester> it = mMultiAudioFocusList.iterator();
+            while (it.hasNext()) {
+                final FocusRequester old = it.next();
+                if ((focusChangeHint == AudioManager.AUDIOFOCUS_GAIN && old.getClientUid() == uid)
+                        || mMultiAudioFocusList.size() >= MAX_STACK_SIZE) {
+                    it.remove();
+                    old.release();
+                }
+            }
+            final FocusRequester nfr = new FocusRequester(aa, focusChangeHint, flags, fd, cb,
+                    clientId, afdh, callingPackageName, uid, this, sdk, mEventLogger);
+            mMultiAudioFocusList.add(nfr);
+            nfr.handleFocusGainFromRequest(AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+            return AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
+    }
+""" + s[komentar:]
+open(p, "w", encoding="utf-8").write(s)
+PY
+    then
+        info "Tambalan: telepon menjeda musik walau multi audio menyala"
+    else
+        err "MediaFocusControl Lunaris berubah, jeda musik saat telepon dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 # ---------- Kecerahan otomatis tidak melompat saat naik ----------
 # Lunaris memasang "Don't animate screen brightness when turning the screen on" (2017): transisi
 # dilewati bila kecerahan sekarang tepat 0. Niatnya untuk layar yang baru menyala, tapi 0 juga berarti
@@ -536,6 +691,7 @@ unpatch_source() {
     unpatch_status_bar_rows
     unpatch_per_app_dpi
     unpatch_brightness_ramp
+    unpatch_call_multi_audio
     unpatch_dolby_spatial_switch
     unpatch_dolby_a17_sepolicy
     unpatch_gboard
@@ -1572,6 +1728,7 @@ patch_source() {
     fix_status_bar_rows
     fix_per_app_dpi
     fix_brightness_ramp
+    fix_call_multi_audio
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
     fix_jamesdsp
