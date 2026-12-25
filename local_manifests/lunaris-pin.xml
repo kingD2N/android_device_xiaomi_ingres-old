@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-    Kunci sementara Lunaris 16.2. Tanggal 24/12/2026 Lunaris mengunggah update besar ke 17 repo,
-    tetapi frameworks/base belum disusul, sehingga build gagal (mis. axion-sdk/ax_blur mencari
-    BackgroundBlurDrawable.setLiquidGlass). Berkas ini menahan repo-repo itu di commit terakhir yang
-    seumur dengan frameworks/base di bawah. 25/12/2026: ditambah OptimizationEngine (mencari
-    OptimizationManager.getDiagnostics).
+    Kunci sementara Lunaris 16.2 di versi 3.14. Sejak 24/12/2026 Lunaris mengunggah versi 3.15 ke
+    repo-reponya sedikit demi sedikit, tetapi frameworks/base 3.15 belum ada, sehingga source yang
+    tercampur gagal di-build (axion-sdk, OptimizationEngine, AxThemeStore, Singularity, ...).
+    Berkas ini mengunci semua repo Lunaris di commit yang seumur dengan frameworks/base di bawah,
+    sama dengan build 3.14 terakhir yang berhasil dan sudah jalan di HP.
+
+    Repo yang baru ditambahkan untuk 3.15 (keystore di system/security, openssl, LunarisMarkup)
+    dikembalikan ke keadaan 3.14: keystore dan openssl memakai LineageOS/AOSP seperti sebelumnya.
 
     build-lunaris.sh hanya memakai berkas ini selama frameworks/base Lunaris masih di commit ini;
     begitu Lunaris mengunggah frameworks/base yang baru, semua kembali memakai versi terbaru.
@@ -12,22 +15,90 @@
     frameworks_base: f34397244aa8542dd2b77ad4216ac8d46a058a61
 -->
 <manifest>
+  <remove-project name="Lunaris-AOSP/system_security" optional="true" />
+  <remove-project name="Lunaris-AOSP/external_rust_crates_openssl" optional="true" />
+  <remove-project name="Lunaris-AOSP/packages_apps_LunarisMarkup" optional="true" />
+  <project path="system/security" name="LineageOS/android_system_security" groups="pdk" />
+  <project path="external/rust/crates/openssl" name="platform/external/rust/crates/openssl" groups="pdk" remote="aosp" />
+
+  <extend-project name="Lunaris-AOSP/art" path="art" revision="b903757b120f896789a4f85c755d3112d3535d2a" /> <!-- 2026-12-03 -->
   <extend-project name="Lunaris-AOSP/axion-sdk" path="axion-sdk" revision="b6e87d9e524a9df3da5c44c3ab4a25cba63e4f9e" /> <!-- 2026-12-10 -->
   <extend-project name="Lunaris-AOSP/bionic" path="bionic" revision="84f517a9954b41cdeb16e22d10612edf9a865b2d" /> <!-- 2026-12-02 -->
+  <extend-project name="Lunaris-AOSP/bootable_recovery" path="bootable/recovery" revision="dd5e78fb5895fae3cbca1101ac7c8e87e4f923e8" /> <!-- 2026-09-20 -->
+  <extend-project name="Lunaris-AOSP/build_make" path="build/make" revision="bac50cb9654dace9d4da9b4ee36913b03c400ae1" /> <!-- 2026-08-08 -->
+  <extend-project name="Lunaris-AOSP/build_soong" path="build/soong" revision="de2496e30e181474fad05208055ce7282c702c5b" /> <!-- 2026-08-31 -->
   <extend-project name="Lunaris-AOSP/device_lineage_sepolicy" path="device/lineage/sepolicy" revision="0545e7216d6dd53620a6c823d0f217d6cafda34b" /> <!-- 2026-12-11 -->
+  <extend-project name="Lunaris-AOSP/external_FadingEdgeLayout" path="external/FadingEdgeLayout" revision="0165827a1c0c7076faa236fb01dcd5f877595ecf" /> <!-- 2024-02-13 -->
+  <extend-project name="Lunaris-AOSP/external_arm-optimized-routines" path="external/arm-optimized-routines" revision="b8e0136b0a2f8c3dee37f124f94e3d9ed6ad9e55" /> <!-- 2026-07-29 -->
+  <extend-project name="Lunaris-AOSP/external_bouncycastle" path="external/bouncycastle" revision="252a161b6231097c2894a31aca2dc4620d7734b7" /> <!-- 2026-05-08 -->
+  <extend-project name="Lunaris-AOSP/external_jemalloc_new" path="external/jemalloc_new" revision="7bdbc200098c00b896a5aa0bb2e27ade159eea65" /> <!-- 2026-07-11 -->
+  <extend-project name="Lunaris-AOSP/external_libjpeg-turbo" path="external/libjpeg-turbo" revision="0ef2d30e706ce8219acd9c00ce9dc6df975c8af2" /> <!-- 2026-07-11 -->
+  <extend-project name="Lunaris-AOSP/external_pthreadpool" path="external/pthreadpool" revision="4ce42f4edce34a33fd566cdf494cd40c6abafc9b" /> <!-- 2026-07-09 -->
+  <extend-project name="Lunaris-AOSP/external_scudo" path="external/scudo" revision="5b38af2476ff2d6df8b80c916e816c55a2b6fa8c" /> <!-- 2026-06-02 -->
+  <extend-project name="Lunaris-AOSP/external_skia" path="external/skia" revision="3ca41e8e90bae9a43fdb12d8471fe9c14083c3ad" /> <!-- 2026-12-03 -->
+  <extend-project name="Lunaris-AOSP/external_sqlite" path="external/sqlite" revision="574c55bd41dfda9a43f59b93db20c395c8ac45ed" /> <!-- 2026-07-09 -->
+  <extend-project name="Lunaris-AOSP/external_tensorflow" path="external/tensorflow" revision="e9429503de33bb38253140a5c8d4db9c36e0c0ff" /> <!-- 2026-07-09 -->
+  <extend-project name="Lunaris-AOSP/external_zlib-ng" path="external/zlib-ng" revision="97ef066431e3c9ba9db21eeb94090dc7f0634e82" /> <!-- 2026-06-22 -->
+  <extend-project name="Lunaris-AOSP/external_zstd" path="external/zstd" revision="7431c8daa63fdebce77e010448a5ad5b441a7418" /> <!-- 2026-11-08 -->
   <extend-project name="Lunaris-AOSP/frameworks_av" path="frameworks/av" revision="4bc5f5c79f74abb2bc34a25fdd8b31b26cfe42c1" /> <!-- 2026-12-04 -->
+  <extend-project name="Lunaris-AOSP/frameworks_libs_systemui" path="frameworks/libs/systemui" revision="e85cf216c55791f81bad29f1e4807070bc0ea58a" /> <!-- 2026-12-03 -->
   <extend-project name="Lunaris-AOSP/frameworks_native" path="frameworks/native" revision="8e05c6723c004277d0134e73e268e746722e2f1a" /> <!-- 2026-12-05 -->
+  <extend-project name="Lunaris-AOSP/frameworks_opt_net_wifi" path="frameworks/opt/net/wifi" revision="a8603ae16e565f3cbd6dff5d77c17446cf75e088" /> <!-- 2026-02-03 -->
+  <extend-project name="Lunaris-AOSP/frameworks_opt_telephony" path="frameworks/opt/telephony" revision="61da9674895e7e8f6887988b86195baecfc0e94e" /> <!-- 2026-12-07 -->
+  <extend-project name="Lunaris-AOSP/hardware_interfaces" path="hardware/interfaces" revision="5ffbb7b5b95f5251ab48521b7dc8d2d6e60a95fe" /> <!-- 2026-11-12 -->
+  <extend-project name="Lunaris-AOSP/hardware_lineage_interfaces" path="hardware/lineage/interfaces" revision="073c8cc99318da870f76ebb007cde132a1052dae" /> <!-- 2026-11-08 -->
+  <extend-project name="Lunaris-AOSP/kernel_configs" path="kernel/configs" revision="b471b9989802d0391ed3c743b2feded9d3311fe3" /> <!-- 2026-09-05 -->
+  <extend-project name="Lunaris-AOSP/libcore" path="libcore" revision="9b87cd3a5fb1518fa36c5f7d694a8ea958463e2a" /> <!-- 2026-02-14 -->
+  <extend-project name="Lunaris-AOSP/lineage-sdk" path="lineage-sdk" revision="474b5d5011b3a7d36a4d54064657193721a4767b" /> <!-- 2026-09-05 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_AppLocker" path="packages/apps/AppLocker" revision="6da3dc6c653897dd981fcc5140c53af01b48ed2a" /> <!-- 2026-12-20 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_AxThemeStore" path="packages/apps/AxThemeStore" revision="a8999e9356893957323fe00121c8b8e18b3b41d5" /> <!-- 2026-12-20 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_BtHelper" path="packages/apps/BtHelper" revision="fbcd1f249ce4c04b5631c0aa90a05e6e8ab43928" /> <!-- 2026-01-12 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_ColumbusService" path="packages/apps/ColumbusService" revision="2a17c37069c16e889fabf17458de78aea4dd4ee9" /> <!-- 2026-06-13 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_Contacts" path="packages/apps/Contacts" revision="26d4f319b9ddfca8be66ef52652f3c62d73c2b26" /> <!-- 2026-11-12 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_DeskClock" path="packages/apps/DeskClock" revision="76d6ba5210e6039b21da8e14d071f4f8d4b6e8e6" /> <!-- 2026-01-29 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_DocumentsUI" path="packages/apps/DocumentsUI" revision="8e821c3d9d5f1a84f052a9a8ce0f8e150c507b26" /> <!-- 2026-06-06 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_FaceUnlock" path="packages/apps/FaceUnlock" revision="0a35109e0b84f9e8e1e60db070341a7acf7faa21" /> <!-- 2026-01-04 -->
   <extend-project name="Lunaris-AOSP/packages_apps_GameSpace" path="packages/apps/GameSpace" revision="f127d5849409c438641e6178b5a0a0267a9ddc84" /> <!-- 2026-12-05 -->
   <extend-project name="Lunaris-AOSP/packages_apps_LMOFreeform" path="packages/apps/LMOFreeform" revision="4c473aec4a190bc0661f4cfd686ded8b57c6d7b0" /> <!-- 2026-12-05 -->
   <extend-project name="Lunaris-AOSP/packages_apps_Launcher3" path="packages/apps/Launcher3" revision="17ee8de386ad4a468a4d500da3f3735be9bcf0b4" /> <!-- 2026-12-11 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_LineageParts" path="packages/apps/LineageParts" revision="847ef24ff5e939c40784a9e46af9b2f1b0ae5ec7" /> <!-- 2026-06-15 -->
   <extend-project name="Lunaris-AOSP/packages_apps_LockStyles" path="packages/apps/LockStyles" revision="a69b048c8d2a08adea628d950ad298d55a621fac" /> <!-- 2026-12-10 -->
   <extend-project name="Lunaris-AOSP/packages_apps_LunarisMonet" path="packages/apps/LunarisMonet" revision="bb49f9c0aedc4ef8a7865cc3ca82ce7dd30d7db2" /> <!-- 2026-10-29 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_Matlog" path="packages/apps/Matlog" revision="8330bb9d514d9811b72cfd344b12181c9e4f3a24" /> <!-- 2025-05-15 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_Messaging" path="packages/apps/Messaging" revision="099590b6bc0ac0f0b951a53c40f8a74fd01ff2fe" /> <!-- 2026-01-20 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_OmniStyle" path="packages/apps/OmniStyle" revision="b1bec1c6cd19b46f62ba8442efe37ff667ff84fc" /> <!-- 2026-10-22 -->
   <extend-project name="Lunaris-AOSP/packages_apps_OptimizationEngine" path="packages/apps/OptimizationEngine" revision="ea990e9e5d7e8751ddd83635620ee742c9c19fd4" /> <!-- 2026-11-26 -->
   <extend-project name="Lunaris-AOSP/packages_apps_Sandbox" path="packages/apps/Sandbox" revision="3b6d28f7a55fd3acc8436636a1fc6dfc98382f26" /> <!-- 2026-12-06 -->
   <extend-project name="Lunaris-AOSP/packages_apps_Settings" path="packages/apps/Settings" revision="708e09e5032c33f7881fde776687621a6e4c8a9a" /> <!-- 2026-12-04 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_SettingsIntelligence" path="packages/apps/SettingsIntelligence" revision="62ab5dd70f335adcc34ad2f92e937240a2058a40" /> <!-- 2026-06-06 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_SetupWizard" path="packages/apps/SetupWizard" revision="27ad566e2c92c522f5d0702e4169ba3a5c6562cf" /> <!-- 2026-06-06 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_Singularity" path="packages/apps/Singularity" revision="991244600ca6ba5ae667cfb6e5d07aa80fb716fa" /> <!-- 2026-12-11 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_ThemePicker" path="packages/apps/ThemePicker" revision="5ace4b3a6444e7262a0f7611c72c655258f678a1" /> <!-- 2026-02-03 -->
   <extend-project name="Lunaris-AOSP/packages_apps_Updater" path="packages/apps/Updater" revision="88a49720882a6e4628759bf485ca5450cc26f7eb" /> <!-- 2026-11-10 -->
+  <extend-project name="Lunaris-AOSP/packages_apps_WallpaperPicker2" path="packages/apps/WallpaperPicker2" revision="172c77f48e0305bc0cb87181ee4feecc86a87700" /> <!-- 2026-02-04 -->
+  <extend-project name="Lunaris-AOSP/packages_inputmethods_LatinIME" path="packages/inputmethods/LatinIME" revision="3d61deb815c30d7bdca22e0e11a2c731722e2566" /> <!-- 2026-03-27 -->
+  <extend-project name="Lunaris-AOSP/packages_modules_Bluetooth" path="packages/modules/Bluetooth" revision="b942a447ca084bc581eec7413ede5e25195432f6" /> <!-- 2026-11-22 -->
+  <extend-project name="Lunaris-AOSP/packages_modules_Connectivity" path="packages/modules/Connectivity" revision="dc6713c0b0a0bba3907d5c705acd1a6a8d55568d" /> <!-- 2026-06-13 -->
+  <extend-project name="Lunaris-AOSP/packages_modules_Permission" path="packages/modules/Permission" revision="58054595531bc60b750cf98e71e0be70a112435e" /> <!-- 2026-07-09 -->
+  <extend-project name="Lunaris-AOSP/packages_modules_StatsD" path="packages/modules/StatsD" revision="aae39057403d4538cb56c856b880fd02d5765a1e" /> <!-- 2025-09-15 -->
+  <extend-project name="Lunaris-AOSP/packages_modules_Wifi" path="packages/modules/Wifi" revision="c2a18189540d901ef4742f3a9db78e978b4f6326" /> <!-- 2026-11-12 -->
+  <extend-project name="Lunaris-AOSP/packages_services_AxQuickLook" path="packages/services/AxQuickLook" revision="063eb602f959d21fd901595658ed8d794b6543ca" /> <!-- 2026-10-12 -->
+  <extend-project name="Lunaris-AOSP/packages_services_DeviceAsWebcam" path="packages/services/DeviceAsWebcam" revision="74a9ba38203106510bf725dc5df47bf320a8d768" /> <!-- 2026-02-03 -->
   <extend-project name="Lunaris-AOSP/packages_services_OmniJaws" path="packages/services/OmniJaws" revision="d128655d62f7fe9489350f3ece849d2638696f80" /> <!-- 2026-12-07 -->
+  <extend-project name="Lunaris-AOSP/packages_services_Telecomm" path="packages/services/Telecomm" revision="88463729b5374f2e81d5eb52cb08b49b57e30c76" /> <!-- 2026-09-20 -->
+  <extend-project name="Lunaris-AOSP/packages_services_Telephony" path="packages/services/Telephony" revision="a3f2aa2830aa9f8c76c026021e195c5382158aaa" /> <!-- 2026-12-04 -->
   <extend-project name="Lunaris-AOSP/system_core" path="system/core" revision="87f0f34c2a03f0b9d4bb60c7d7457a4cce5f6c22" /> <!-- 2026-12-04 -->
+  <extend-project name="Lunaris-AOSP/system_media" path="system/media" revision="22d1c7f24b927ed7753dab4ef95bd49b59f3f7df" /> <!-- 2026-09-09 -->
+  <extend-project name="Lunaris-AOSP/system_memory_libmeminfo" path="system/memory/libmeminfo" revision="f206727104c79c75df4a54e29bfaca8f7182cad0" /> <!-- 2026-02-04 -->
+  <extend-project name="Lunaris-AOSP/system_memory_lmkd" path="system/memory/lmkd" revision="9142bd4726d6ddd2b1f7cb8a8520d849cf09d2c5" /> <!-- 2026-12-03 -->
   <extend-project name="Lunaris-AOSP/system_sepolicy" path="system/sepolicy" revision="189e12193026747523614891dec2ba98e972fb7d" /> <!-- 2026-10-27 -->
+  <extend-project name="Lunaris-AOSP/system_update_engine" path="system/update_engine" revision="853e785999365230cfa15c9ef1dea1976bf4507e" /> <!-- 2026-02-03 -->
+  <extend-project name="Lunaris-AOSP/system_vold" path="system/vold" revision="58111301a02c0d76ec3195e6b653d51f4eeee4a5" /> <!-- 2026-09-23 -->
+  <extend-project name="Lunaris-AOSP/toolchain_pgo-profiles" path="toolchain/pgo-profiles" revision="c8ff12ce765afcccc771181c92115a1706502863" /> <!-- 2026-03-21 -->
+  <extend-project name="Lunaris-AOSP/vendor_bcr" path="vendor/bcr" revision="304c7043e4e649cb0243195e1471d72ee9da9754" /> <!-- 2026-11-19 -->
+  <extend-project name="Lunaris-AOSP/vendor_certification" path="vendor/certification" revision="5adb1318dcbab747c84206899afde57d9606561a" /> <!-- 2025-11-08 -->
   <extend-project name="Lunaris-AOSP/vendor_extras" path="vendor/extras" revision="502935902babb4a3d78d5d81218b140e478fcca4" /> <!-- 2026-11-24 -->
+  <extend-project name="Lunaris-AOSP/vendor_google_overlays_ThemeIcons" path="vendor/google/overlays/ThemeIcons" revision="c4f7d1bbd9f60f9de7c47f59b77381f905eaa74f" /> <!-- 2025-07-11 -->
+  <extend-project name="Lunaris-AOSP/vendor_lineage" path="vendor/lineage" revision="75efde2e92eadae318a9920728fe4664aad35d63" /> <!-- 2026-12-05 -->
+  <extend-project name="Lunaris-AOSP/vendor_prebuilts" path="vendor/prebuilts" revision="88d77c407db5dd6a5a4e4793c0b5ced7f8090f8d" /> <!-- 2026-07-31 -->
 </manifest>
