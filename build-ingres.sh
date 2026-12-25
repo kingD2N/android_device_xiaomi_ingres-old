@@ -579,9 +579,36 @@ fix_per_app_dpi() {
     return 0
 }
 
+# ---------- Gelembung (Ingres Parts) ----------
+# Tambalannya ada di repo Ingres Parts (bubbles/patch.py): jumlah gelembung 5-50, baris gelembung yang
+# bisa digeser, dan garis tepi. Susunan frameworks/base diperiksa dulu; tanpa setelan, gelembung sama
+# dengan bawaan ROM. BUBBLES=0 = bangun tanpa tambalan ini.
+BUBBLES_PATCH="packages/apps/IngresParts/bubbles/patch.py"
+BUBBLES_FW="frameworks/base"
+
+unpatch_bubbles() {
+    [ -f "$BUBBLES_PATCH" ] && [ -d "$BUBBLES_FW" ] || return 0
+    python3 "$BUBBLES_PATCH" lepas "$BUBBLES_FW" >/dev/null 2>&1 || true
+}
+
+fix_bubbles() {
+    [ -f "$BUBBLES_PATCH" ] && [ -d "$BUBBLES_FW" ] || return 0
+    if [ "${BUBBLES:-1}" = 0 ]; then
+        unpatch_bubbles
+        return 0
+    fi
+    if python3 "$BUBBLES_PATCH" pasang "$BUBBLES_FW"; then
+        info "Tambalan: jumlah gelembung dan garis tepi (atur di Ingres Parts > Layar & sentuhan)"
+    else
+        err "frameworks/base ROM ini berbeda, tambalan gelembung dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 unpatch_source() {
     unpatch_status_bar_rows
     unpatch_per_app_dpi
+    unpatch_bubbles
     unpatch_dax
     unpatch_remote_buttons
     unpatch_spatial_audio
@@ -986,6 +1013,7 @@ patch_source() {
     fix_spatial_audio
     fix_status_bar_rows
     fix_per_app_dpi
+    fix_bubbles
 }
 
 # ------------------------------------------------------------------ sync
