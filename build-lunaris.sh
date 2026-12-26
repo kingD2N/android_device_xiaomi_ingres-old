@@ -23,6 +23,7 @@
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
+#   CERAH_GOOGLE=1     kurva kecerahan otomatis boleh diganti Kecerahan Adaptif Google (default: kurva ROM)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   SIGN_NEW=1         sengaja kunci tanda tangan baru (penjaga kunci; pengguna wajib clean flash)
 #   GBOARD_STOCK=1    Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
@@ -204,7 +205,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' DOLBY='${DOLBY:-0}' DOLBY_A17='${DOLBY_A17:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' DOLBY='${DOLBY:-0}' DOLBY_A17='${DOLBY_A17:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' BUBBLES='${BUBBLES:-1}' CERAH_GOOGLE='${CERAH_GOOGLE:-0}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -705,6 +706,49 @@ fix_brightness_ramp() {
     return 0
 }
 
+# ---------- Kurva kecerahan otomatis tidak ditimpa aplikasi Google ----------
+# Kecerahan Adaptif Google belajar dari geseran slider lalu mengganti kurva kecerahan ROM. Di ingres
+# kurva belajarnya jadi datar (gelap 16 nit, ruangan 61 nit; bawaan ROM 3,9 dan 83 nit), jadi
+# kecerahan otomatis terasa tidak berfungsi (26/12/2026, terbukti normal lagi setelah kurva
+# dikembalikan). Kini kurva dari aplikasi diabaikan, juga yang sudah telanjur tersimpan di /data.
+# Slider tetap berfungsi seperti biasa. CERAH_GOOGLE=1 = tanpa tambalan ini (perilaku asli).
+CURVE_FILE="services/core/java/com/android/server/display/DisplayManagerService.java"
+CURVE_MARK="ingres: kurva kecerahan ROM"
+
+unpatch_brightness_curve() {
+    grep -qs "$CURVE_MARK" "frameworks/base/$CURVE_FILE" || return 0
+    git -C frameworks/base checkout -q -- "$CURVE_FILE" 2>/dev/null || true
+}
+
+fix_brightness_curve() {
+    local f="frameworks/base/$CURVE_FILE"
+    [ -f "$f" ] || return 0
+    unpatch_brightness_curve
+    [ "${CERAH_GOOGLE:-0}" = 1 ] && return 0
+    if python3 - "$f" "$CURVE_MARK" <<'PY'
+import re, sys
+f, mark = sys.argv[1:3]
+s = open(f, encoding="utf-8").read()
+# 1. Kurva baru dari aplikasi tidak dipasang. Kurva null (kembali ke bawaan) tetap diterima.
+s, a = re.subn(r"(private void setBrightnessConfigurationForDisplayInternal\([^)]*\) \{\n"
+               r" +validateBrightnessConfiguration\(c\);\n)",
+               lambda m: m[1] + "        if (c != null) return; // " + mark + "\n", s)
+# 2. Kurva lama yang tersimpan di /data tidak dipakai lagi saat menyala.
+s, b = re.subn(r"(private BrightnessConfiguration getBrightnessConfigForDisplayWithPdsFallbackLocked\("
+               r"[^)]*\) \{\n(?:(?!\n    \}\n).)*?)        return config;\n(    \}\n)",
+               lambda m: m[1] + "        return null; // " + mark + "\n" + m[2], s, flags=re.S)
+if (a, b) != (1, 1):
+    sys.exit(1)
+open(f, "w", encoding="utf-8").write(s)
+PY
+    then
+        info "Tambalan: kurva kecerahan otomatis memakai bawaan ROM, tidak ditimpa Google"
+    else
+        err "DisplayManagerService berubah, tambalan kurva kecerahan dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 unpatch_source() {
     unpatch_dax
     unpatch_spatial_audio
@@ -718,6 +762,7 @@ unpatch_source() {
     unpatch_per_app_dpi
     unpatch_bubbles
     unpatch_brightness_ramp
+    unpatch_brightness_curve
     unpatch_call_multi_audio
     unpatch_dolby_spatial_switch
     unpatch_dolby_a17_sepolicy
@@ -1810,6 +1855,7 @@ patch_source() {
     fix_per_app_dpi
     fix_bubbles
     fix_brightness_ramp
+    fix_brightness_curve
     fix_call_multi_audio
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
