@@ -203,7 +203,7 @@ fi
 # ------------------------------------------------------------- persiapan
 check_tools() {
     local miss=""
-    for t in git git-lfs python3 curl ccache zip; do command -v "$t" >/dev/null || miss="$miss $t"; done
+    for t in git git-lfs python3 curl zip; do command -v "$t" >/dev/null || miss="$miss $t"; done
     if ! command -v repo >/dev/null; then
         info "Memasang repo ke ~/bin"
         mkdir -p "$HOME/bin"
@@ -219,9 +219,15 @@ check_tools() {
     export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$(git config --global user.email 2>/dev/null || echo 114895723+kingD2N@users.noreply.github.com)}"
     export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-$GIT_AUTHOR_NAME}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$GIT_AUTHOR_EMAIL}"
     git lfs install >/dev/null 2>&1 || true
-    CCACHE_EXEC="$(command -v ccache)"
-    export USE_CCACHE=1 CCACHE_EXEC CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
-    ccache -M 50G >/dev/null 2>&1 || true
+    # ccache hanya mempercepat build ulang. Tidak ada di server = tetap jalan tanpa ccache.
+    CCACHE_EXEC="$(command -v ccache || true)"
+    if [ -n "$CCACHE_EXEC" ]; then
+        export USE_CCACHE=1 CCACHE_EXEC CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
+        ccache -M 50G >/dev/null 2>&1 || true
+    else
+        export USE_CCACHE=false CCACHE_EXEC
+        info "ccache tidak ada di server: tetap jalan, hanya kompilasi C/C++ lebih lama"
+    fi
 }
 
 check_disk() {
