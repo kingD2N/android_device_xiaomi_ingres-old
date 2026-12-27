@@ -22,9 +22,8 @@ DONT_DEXPREOPT_PREBUILTS := true
 # APK Google (GoogleDialer, GoogleContacts, dll.) mendaftarkan uses-library yang tidak
 # dicatat di Android.mk vendor_gms; EvoX melonggarkan pemeriksaannya dengan cara yang sama.
 RELAX_USES_LIBRARY_CHECK := true
-# ro.opa.eligible_device dan ro.setupwizard.rotation_locked sudah diisi vendor/lineage crDroid
-PRODUCT_PRODUCT_PROPERTIES += \
-    setupwizard.feature.baseline_setupwizard_enabled=true
+# Setelan setup awal (ro.setupwizard.*, ro.opa.eligible_device) sudah diisi vendor/lineage crDroid;
+# baseline_setupwizard_enabled khusus Pixel Setup, yang tidak dipasang di sini.
 endif
 
 PRODUCT_NAME := lineage_ingres

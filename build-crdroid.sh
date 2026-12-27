@@ -20,7 +20,7 @@
 #   GAPPS=both         build dua-duanya berurutan (GApps lalu vanilla)
 #   GBOARD_STOCK=1     Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
 #   GOOGLE_INSTALLER=1 pemasang aplikasi Google (default: pemasang bawaan crDroid)
-#   GOOGLE_SETUP=1     tetap pasang Pixel/Google Setup (default: dibuang, crash di basis LineageOS 24)
+#   GOOGLE_SETUP=0     tanpa setup awal Google (default: ada, tanpa bagian Pixel yang crash)
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
@@ -195,7 +195,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GAPPS='${GAPPS:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GAPPS='${GAPPS:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-1}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -564,21 +564,73 @@ verify_gms_launcher() {
     return 0
 }
 
-# Pixel Setup (SetupWizardPixelPrebuilt) dari vendor_gms Evolution-X crash di LineageOS 24
-# ("Pixel Setup keeps stopping" saat boot pertama). Paket setup Google dibuang dari daftar GApps,
-# sama seperti yang dilakukan zip debloat; setup awal ditangani LineageSetupWizard.
-# Akun Google tetap bisa ditambahkan lewat Setelan. GOOGLE_SETUP=1 = tetap pakai setup Google.
+# Setup awal Google (akun Google saat boot pertama). Susunannya sama dengan MindTheGapps di basis
+# LineageOS: SetupWizardPrebuilt + PartnerSetupPrebuilt dari vendor_gms, halamannya diatur
+# LineageSetupWizard (wizard_script.xml). Dua hal di vendor_gms dibetulkan:
+#   - SetupWizardPixelPrebuilt dibuang: khusus Pixel, crash di sini ("Pixel Setup keeps stopping").
+#   - LineageSetupWizard tidak lagi digantikan SetupWizardPrebuilt (LOCAL_OVERRIDES_PACKAGES).
+# Tanpa setup Google, perlindungan reset pabrik (FRP) dari ROM sebelumnya tidak pernah bisa dibuka
+# sesudah format data: kunci layar ditolak ("Cannot change credential while factory reset
+# protection is active"), begitu juga akun dan pemasangan aplikasi.
+# GOOGLE_SETUP=0 = tanpa setup Google (hanya LineageSetupWizard).
 GMS_SUW_RE='^[[:space:]]*(SetupWizardPixelPrebuilt|SetupWizardPrebuilt|PartnerSetupPrebuilt)[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+GMS_PIXEL_SUW_RE='^[[:space:]]*SetupWizardPixelPrebuilt[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+GMS_GOOGLE_SUW_RE='^[[:space:]]*SetupWizardPrebuilt[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+GMS_SUW_OVERRIDE_RE='^LOCAL_OVERRIDES_PACKAGES.*[[:space:]=]LineageSetupWizard([[:space:]]|$)'
+# Android.mk SetupWizardPrebuilt yang masih menggantikan LineageSetupWizard
+gms_suw_overrides() {
+    [ -d vendor/gms ] || return 0
+    grep -rlE --include=Android.mk "$GMS_SUW_OVERRIDE_RE" vendor/gms 2>/dev/null || true
+}
 fix_gms_setupwizard() {
-    [ "${GOOGLE_SETUP:-0}" = 1 ] && return 0
-    local f n
+    [ -d vendor/gms ] || return 0
+    local f n re="$GMS_PIXEL_SUW_RE" what="Pixel Setup"
+    [ "${GOOGLE_SETUP:-1}" = 0 ] && { re="$GMS_SUW_RE"; what="Pixel/Google Setup"; }
     for f in vendor/gms/gms*.mk; do
         [ -f "$f" ] || continue
-        n=$(grep -cE "$GMS_SUW_RE" "$f")
+        n=$(grep -cE "$re" "$f")
         [ "$n" -gt 0 ] || continue
-        sed -i -E "/$GMS_SUW_RE/d" "$f"
-        info "Tambalan: Pixel/Google Setup dibuang dari $(basename "$f") ($n paket, setup awal pakai LineageSetupWizard)"
+        sed -i -E "/$re/d" "$f"
+        info "Tambalan: $what dibuang dari $(basename "$f") ($n paket)"
     done
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        sed -i -E '/^LOCAL_OVERRIDES_PACKAGES/ s/([[:space:]=])LineageSetupWizard([[:space:]]|$)/\1\2/' "$f"
+        info "Tambalan: setup awal crDroid tetap dipasang bersama setup Google"
+    done < <(gms_suw_overrides)
+    return 0
+}
+verify_gms_setupwizard() {
+    [ "${GOOGLE_SETUP:-1}" = 0 ] && return 0
+    local bad=""
+    grep -qE "$GMS_GOOGLE_SUW_RE" vendor/gms/gms_full.mk 2>/dev/null || bad="setup Google tidak ada di gms_full.mk"
+    grep -qE "$GMS_PIXEL_SUW_RE" vendor/gms/gms_full.mk 2>/dev/null && bad="Pixel Setup masih ada di gms_full.mk"
+    [ -n "$(gms_suw_overrides)" ] && bad="setup awal crDroid masih digantikan setup Google"
+    [ -z "$bad" ] && return 0
+    err "Setup awal GApps tidak beres: $bad (susunan vendor_gms berubah)."
+    err "Perbaiki fix_gms_setupwizard, atau build dengan GOOGLE_SETUP=0 (tanpa setup Google)."
+    return 1
+}
+
+# Ikon Cuaca dobel di build GApps: Pixel Weather (GApps) dan OmniJaws (cuaca bawaan crDroid),
+# dua-duanya bernama "Cuaca". Ikon OmniJaws disembunyikan dari daftar aplikasi; layanannya tetap
+# jalan untuk cuaca di layar kunci dan dibuka dari Setelan crDroid > Layar kunci > Setelan cuaca.
+# Build vanilla tidak punya Pixel Weather, jadi ikonnya tetap ada. $1 = true (GApps) / false.
+OJ_DIR=packages/services/OmniJaws
+OJ_XML=app/src/main/AndroidManifest.xml
+OJ_ICON_RE='^[[:space:]]*<category android:name="android\.intent\.category\.LAUNCHER" \/>[[:space:]]*$'
+unpatch_weather_icon() { git -C "$OJ_DIR" checkout -q -- "$OJ_XML" 2>/dev/null || true; }
+fix_weather_icon() {
+    [ -f "$OJ_DIR/$OJ_XML" ] || return 0
+    unpatch_weather_icon
+    [ "$1" = true ] || return 0
+    grep -qE '^[[:space:]]*WeatherPixelPrebuilt' vendor/gms/gms_full.mk 2>/dev/null || return 0
+    if [ "$(grep -cE "$OJ_ICON_RE" "$OJ_DIR/$OJ_XML")" = 1 ]; then
+        sed -i -E "/$OJ_ICON_RE/d" "$OJ_DIR/$OJ_XML"
+        info "Tambalan: ikon Cuaca tidak dobel (OmniJaws dibuka dari Setelan crDroid)"
+    else
+        err "Ikon Cuaca: manifes OmniJaws berubah, dilewati (hanya ikon dobel, ROM tetap bisa di-build)"
+    fi
     return 0
 }
 
@@ -673,6 +725,7 @@ unpatch_source() {
     if [ -f "$L3_PATCH" ] && git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null; then
         git -C "$L3_DIR" apply -R "$L3_PATCH" || true
     fi
+    unpatch_weather_icon
     git -C vendor/gms checkout -q -- . 2>/dev/null || true
     git -C vendor/addons checkout -q -- config.mk 2>/dev/null || true
 }
@@ -1055,6 +1108,7 @@ patch_source() {
     fix_per_app_dpi
     fix_bubbles
     fix_charge_anim
+    git -C vendor/gms checkout -q -- 'gms*.mk' 2>/dev/null || true   # tambalan lama dibuang dulu
     drop_google_installer
     fix_gms_launcher
     fix_gms_setupwizard
@@ -1164,7 +1218,7 @@ do_sync() {
     restore_leftovers
     move_leftovers
     patch_source
-    { verify_gms_launcher && verify_gms_addons_dup; } || err "Periksa tambalan GApps sebelum build"
+    { verify_gms_launcher && verify_gms_addons_dup && verify_gms_setupwizard; } || err "Periksa tambalan GApps sebelum build"
     ok "Source siap di $SRC"
 }
 
@@ -1278,7 +1332,7 @@ do_build() {
     restore_leftovers
     move_leftovers
     patch_source
-    if want_gms; then verify_gms_launcher && verify_gms_addons_dup || exit 1; fi
+    if want_gms; then verify_gms_launcher && verify_gms_addons_dup && verify_gms_setupwizard || exit 1; fi
     fix_kernel_headers
     info "Varian build: $VARIANT"
     if [ "${DECRYPT:-1}" = 0 ]; then export TARGET_DECRYPTED_DATA=false; info "/data terenkripsi"; else export TARGET_DECRYPTED_DATA=true; info "/data tanpa enkripsi (decrypt)"; fi
@@ -1331,6 +1385,7 @@ build_variant() {
     if [ -d vendor/gms ]; then
         if [ "$gms" = true ]; then rm -f vendor/gms/.find-ignore; else : > vendor/gms/.find-ignore; fi
     fi
+    fix_weather_icon "$gms"
     info "Build $name"
     breakfast ingres "$VARIANT" || { err "breakfast ingres $VARIANT gagal (cek local manifest / sync)"; exit 1; }
     # GApps <-> vanilla: file GApps lama masih tertinggal di out/ -> installclean
