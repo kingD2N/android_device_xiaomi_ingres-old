@@ -14,6 +14,19 @@ $(call inherit-product, device/xiaomi/ingres/device.mk)
 # Inherit from common lineage configuration
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 
+# GApps (build-crdroid.sh GAPPS=1): paket GApps Android 17 dari Evolution-X vendor_gms (cnb).
+# Pixel Launcher dibuang oleh build-crdroid.sh supaya layar utama tetap launcher crDroid.
+ifeq ($(WITH_GMS),true)
+$(call inherit-product-if-exists, vendor/gms/gms_full.mk)
+DONT_DEXPREOPT_PREBUILTS := true
+# APK Google (GoogleDialer, GoogleContacts, dll.) mendaftarkan uses-library yang tidak
+# dicatat di Android.mk vendor_gms; EvoX melonggarkan pemeriksaannya dengan cara yang sama.
+RELAX_USES_LIBRARY_CHECK := true
+# ro.opa.eligible_device dan ro.setupwizard.rotation_locked sudah diisi vendor/lineage crDroid
+PRODUCT_PRODUCT_PROPERTIES += \
+    setupwizard.feature.baseline_setupwizard_enabled=true
+endif
+
 PRODUCT_NAME := lineage_ingres
 PRODUCT_DEVICE := ingres
 PRODUCT_MANUFACTURER := Xiaomi

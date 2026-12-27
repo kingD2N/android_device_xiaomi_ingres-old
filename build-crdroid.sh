@@ -15,6 +15,12 @@
 #   SRC=~/crdroid      folder source
 #   JOBS=<angka>       jumlah job build (default: tanpa batas, semua core)
 #   VARIANT=user       user (rilis, default) / userdebug / eng
+#   GAPPS=1            build dengan GApps (default, dari Evolution-X vendor_gms)
+#   GAPPS=0            build vanilla tanpa GApps (seperti crDroid resmi)
+#   GAPPS=both         build dua-duanya berurutan (GApps lalu vanilla)
+#   GBOARD_STOCK=1     Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
+#   GOOGLE_INSTALLER=1 pemasang aplikasi Google (default: pemasang bawaan crDroid)
+#   GOOGLE_SETUP=1     tetap pasang Pixel/Google Setup (default: dibuang, crash di basis LineageOS 24)
 #   DECRYPT=0          /data terenkripsi seperti biasa (default: decrypt)
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
@@ -189,7 +195,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GAPPS='${GAPPS:-1}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' DECRYPT='${DECRYPT:-1}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -473,7 +479,158 @@ fix_bubbles() {
     return 0
 }
 
+# ------------------------------------------------------------- GApps
+# crDroid resmi hanya vanilla. Varian GApps memakai paket yang sama dengan LineageOS 24 ingres:
+# Evolution-X vendor_gms (Android 17, isi APK lewat Git LFS).
+GMS_MANIFEST='<?xml version="1.0" encoding="UTF-8"?>
+<!-- GApps untuk crDroid 17 ingres (dibuat otomatis oleh build-crdroid.sh) -->
+<manifest>
+  <remote name="evo-gms" fetch="https://github.com/Evolution-X" />
+  <project path="vendor/gms" name="vendor_gms" remote="evo-gms" revision="cnb" clone-depth="1" />
+</manifest>'
+want_gms() { [ "${GAPPS:-1}" != 0 ] && [ "${GAPPS:-1}" != vanilla ]; }
+
+# Pixel Launcher di vendor_gms butuh overlay Pixel (recents) yang tidak ada di crDroid,
+# jadi selalu dibuang: layar utama tetap launcher crDroid dengan fitur geser-ke-gelembung.
+# Selain itu, overlay apa pun di vendor_gms yang mengarahkan recents/home ke Pixel Launcher
+# ikut diarahkan balik ke Launcher3 (dicari dari ISI file, bukan nama folder, karena
+# vendor_gms bisa mengganti nama/struktur tanpa kabar). Kalau recents menunjuk ke aplikasi
+# yang sudah dibuang, launcher crash terus dan aplikasi tidak bisa dibuka.
+GMS_SCAN_DIRS="vendor/gms vendor/pixel-style vendor/evolution"
+GMS_RECENTS_RE='name="config_(recentsComponentName|secondaryHomePackage)">com\.google\.android\.apps\.nexuslauncher'
+GMS_NEXUS_RE='^[[:space:]]*NexusLauncherRelease[[:space:]]*\\$'
+# file xml yang masih mengarahkan recents/home ke Pixel Launcher
+gms_launcher_refs() {
+    local d dirs=""
+    for d in $GMS_SCAN_DIRS; do [ -d "$d" ] && dirs="$dirs $d"; done
+    [ -n "$dirs" ] || return 0
+    grep -rlIE --include='*.xml' "$GMS_RECENTS_RE" $dirs 2>/dev/null || true
+}
+fix_gms_launcher() {
+    local f
+    for f in vendor/gms/gms*.mk; do
+        [ -f "$f" ] || continue
+        grep -q "$GMS_NEXUS_RE" "$f" || continue
+        sed -i "/$GMS_NEXUS_RE/d" "$f"
+        info "Tambalan: Pixel Launcher dibuang dari GApps (tetap launcher crDroid)"
+    done
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        sed -i \
+            -e 's|\(name="config_recentsComponentName">\)com\.google\.android\.apps\.nexuslauncher/|\1com.android.launcher3/|' \
+            -e 's|\(name="config_secondaryHomePackage">\)com\.google\.android\.apps\.nexuslauncher<|\1com.android.launcher3<|' \
+            "$f"
+        info "Tambalan: recents/home di $f diarahkan ke Launcher3"
+    done < <(gms_launcher_refs)
+    return 0
+}
+# Pengaman: kalau setelah ditambal recents/home masih menunjuk ke Pixel Launcher, ROM-nya
+# pasti bermasalah di launcher. Lebih baik berhenti di sini daripada build berjam-jam.
+verify_gms_launcher() {
+    local left
+    left=$(gms_launcher_refs)
+    if [ -n "$left" ]; then
+        err "Recents/home masih menunjuk ke Pixel Launcher setelah ditambal:"
+        echo "$left" | sed 's/^/   /' >&2
+        err "Launcher akan crash. Perbaiki fix_gms_launcher (struktur vendor_gms berubah)."
+        return 1
+    fi
+    return 0
+}
+
+# Pixel Setup (SetupWizardPixelPrebuilt) dari vendor_gms Evolution-X crash di LineageOS 24
+# ("Pixel Setup keeps stopping" saat boot pertama). Paket setup Google dibuang dari daftar GApps,
+# sama seperti yang dilakukan zip debloat; setup awal ditangani LineageSetupWizard.
+# Akun Google tetap bisa ditambahkan lewat Setelan. GOOGLE_SETUP=1 = tetap pakai setup Google.
+GMS_SUW_RE='^[[:space:]]*(SetupWizardPixelPrebuilt|SetupWizardPrebuilt|PartnerSetupPrebuilt)[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+fix_gms_setupwizard() {
+    [ "${GOOGLE_SETUP:-0}" = 1 ] && return 0
+    local f n
+    for f in vendor/gms/gms*.mk; do
+        [ -f "$f" ] || continue
+        n=$(grep -cE "$GMS_SUW_RE" "$f")
+        [ "$n" -gt 0 ] || continue
+        sed -i -E "/$GMS_SUW_RE/d" "$f"
+        info "Tambalan: Pixel/Google Setup dibuang dari $(basename "$f") ($n paket, setup awal pakai LineageSetupWizard)"
+    done
+    return 0
+}
+
+# APK yang tidak terdaftar di .gitattributes vendor_gms ter-checkout sebagai pointer LFS
+# (mis. AmbientStreaming): unduh isinya, kalau gagal keluarkan dari daftar paket.
+fix_gms_lfs() {
+    [ -d vendor/gms ] || return 0
+    local apk name rel
+    while IFS= read -r apk; do
+        head -c 40 "$apk" | grep -q '^version https://git-lfs' || continue
+        rel="${apk#vendor/gms/}"
+        if (cd vendor/gms && git lfs smudge "$rel" < "$rel" > "$rel.lfs") 2>/dev/null \
+                && [ "$(head -c 2 "$apk.lfs")" = PK ]; then
+            mv -f "$apk.lfs" "$apk"
+            info "Tambalan: $(basename "$apk") diunduh dari LFS"
+        else
+            rm -f "$apk.lfs"
+            name="$(basename "$(dirname "$apk")")"
+            sed -i "/^[[:space:]]*${name}[[:space:]]*\\\\\$/d" vendor/gms/gms*.mk
+            info "Tambalan: $name dilewati (APK dari LFS tidak bisa diunduh)"
+        fi
+        if [ -f "$(dirname "$apk")/Android.mk" ] && ! grep -q LOCAL_ENFORCE_USES_LIBRARIES "$(dirname "$apk")/Android.mk"; then
+            sed -i 's|^include \$(BUILD_PREBUILT)|LOCAL_ENFORCE_USES_LIBRARIES := false\n&|' "$(dirname "$apk")/Android.mk"
+        fi
+    done < <(find vendor/gms -name '*.apk' -size -2k 2>/dev/null)
+}
+
+# Pemasang aplikasi: GooglePackageInstaller (APK prebuilt) menimpa PackageInstaller crDroid, jadi
+# dibuang dan tampilannya sama dengan build vanilla. GOOGLE_INSTALLER=1 = pakai pemasang Google.
+PI_GMS_DIR=vendor/gms
+drop_google_installer() {
+    [ "${GOOGLE_INSTALLER:-0}" = 1 ] && return 0
+    [ -d "$PI_GMS_DIR" ] || return 0
+    local f changed=0
+    while IFS= read -r f; do
+        sed -i -E '/^[[:space:]]*GooglePackageInstaller[[:space:]]*(\\)?$/d' "$f"
+        changed=1
+    done < <(grep -rlE '^[[:space:]]*GooglePackageInstaller[[:space:]]*(\\)?$' "$PI_GMS_DIR" --include='*.mk' 2>/dev/null)
+    [ $changed = 1 ] && info "Tambalan: GooglePackageInstaller dibuang, tetap pemasang aplikasi crDroid"
+    return 0
+}
+
+# vendor/addons crDroid menyalin beberapa berkas Google (sysconfig, sertifikat fsverity) untuk
+# pengguna yang flash GApps sendiri. Nama tujuannya sama dengan berkas vendor/gms, dan dua aturan
+# untuk satu berkas menggagalkan build. Di build GApps salinan crDroid dilewati (diganti
+# $(if ...) di baris yang sama), di build vanilla tetap dipasang seperti aslinya.
+CR_ADDONS_MK=vendor/addons/config.mk
+gms_addons_dup() {   # baris "sumber:tujuan" vendor/addons yang nama berkasnya juga ada di vendor/gms
+    [ -f "$CR_ADDONS_MK" ] && [ -d vendor/gms ] || return 0
+    local line dst
+    while IFS= read -r line; do
+        dst="${line##*:}"
+        [ -n "$(find vendor/gms -path '*/blobs/*' -name "${dst##*/}" -print -quit 2>/dev/null)" ] && echo "$line"
+    done < <(sed -nE 's/^[[:space:]]+(vendor\/addons\/[^[:space:]:]+:\$\(TARGET_COPY_OUT_[A-Z_]+\)\/etc\/[^[:space:]\\]+)[[:space:]]*\\?$/\1/p' "$CR_ADDONS_MK")
+    return 0
+}
+fix_gms_addons_dup() {
+    want_gms || return 0
+    local line n=0
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        LINE="$line" perl -pi -e 'BEGIN { $l = $ENV{LINE} } s/^(\s+)\Q$l\E(?=\s|$)/$1\$(if \$(filter true,\$(WITH_GMS)),,$l)/' "$CR_ADDONS_MK"
+        n=$((n + 1))
+    done < <(gms_addons_dup)
+    [ "$n" -gt 0 ] && info "Tambalan: $n berkas Google crDroid dilewati di build GApps (sudah ada di vendor/gms)"
+    return 0
+}
+verify_gms_addons_dup() {
+    local left
+    left=$(gms_addons_dup)
+    [ -z "$left" ] && return 0
+    err "Berkas crDroid masih bentrok dengan GApps (susunan vendor/addons berubah):"
+    echo "$left" | sed 's/^/   /' >&2
+    return 1
+}
+
 unpatch_source() {
+    unpatch_gboard
     unpatch_status_bar_rows
     unpatch_per_app_dpi
     unpatch_bubbles
@@ -489,6 +646,8 @@ unpatch_source() {
     if [ -f "$L3_PATCH" ] && git -C "$L3_DIR" apply --check -R "$L3_PATCH" 2>/dev/null; then
         git -C "$L3_DIR" apply -R "$L3_PATCH" || true
     fi
+    git -C vendor/gms checkout -q -- . 2>/dev/null || true
+    git -C vendor/addons checkout -q -- config.mk 2>/dev/null || true
 }
 # AOD memudar halus sebelum layar mati (gaya HyperOS), mis. saat batas waktu/jadwal AOD habis.
 # Sama dengan tambalan AxionOS yang sudah diuji; dilewati otomatis bila source ROM berbeda.
@@ -772,6 +931,89 @@ PY
     return 0
 }
 
+# Gboard ingres: Gboard Patches (jasonwu1994/Gboard-patches) + "Ingres default settings"
+# (setelan Gboard Patches bawaan dipulihkan sekali saat Gboard pertama dibuka; setelan pengguna
+# tidak pernah ditimpa). Dibuat workflow gboard-ingres.yml di kingD2N/APK, rilis tetap
+# "gboard-ingres" (sama dengan EvoX dan RROS). APK-nya menggantikan Gboard bawaan GApps (modul
+# presigned yang sama): tanda tangan Google tetap, dan sebagai aplikasi sistem tidak perlu CorePatch.
+# Gagal unduh atau sha256 tidak cocok -> Gboard bawaan GApps tetap dipakai. GBOARD_STOCK=1 = bawaan.
+GBOARD_URL="https://github.com/kingD2N/APK/releases/download/gboard-ingres/Gboard-ingres.apk"
+GBOARD_CACHE="$HOME/.cache/ingres-gboard"
+# Letak Gboard di paket GApps tiap ROM (Pixel GMS, vendor/gms AxionOS/PenguinOS/EvoX, AOSPA)
+GBOARD_APKS="vendor/pixel/gms/common/proprietary/product/app/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+vendor/gms/common/proprietary/product/app/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+vendor/gms/product/packages/apps/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk
+vendor/google/gms/proprietary/product/app/LatinImeGoogle/LatinImeGoogle.apk"
+# Anti update otomatis Play Store: penanda ini (di akar repo GApps) membuat device.mk memasang
+# sysconfig <update-ownership> (pemilik update Gboard = "android"), sehingga Play Store butuh
+# konfirmasi pengguna untuk menimpa Gboard ingres. Tambalan 0004 frameworks/base membuat aturan
+# itu juga berlaku setelah dirty flash dan "Copot update" (AOSP: hanya clean flash).
+GBOARD_MARK=.ingres-gboard-mod
+GBOARD_OWNER_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0004-pm-sysconfig-update-owner-existing-system-apps.patch"
+gboard_gms_apks() {   # Gboard GApps yang ada di source ini
+    local f
+    while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done <<<"$GBOARD_APKS"
+    return 0
+}
+unpatch_gboard() {
+    local f top
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        git -C "$(dirname "$f")" checkout -q -- "$(basename "$f")" 2>/dev/null || true
+        top=$(git -C "$(dirname "$f")" rev-parse --show-toplevel 2>/dev/null) && rm -f "$top/$GBOARD_MARK"
+    done < <(gboard_gms_apks)
+    if [ -f "$GBOARD_OWNER_PATCH" ] \
+            && git -C frameworks/base apply --check -R "$GBOARD_OWNER_PATCH" 2>/dev/null; then
+        git -C frameworks/base apply -R "$GBOARD_OWNER_PATCH" || true
+    fi
+}
+fix_gboard_owner() {
+    [ -f "$GBOARD_OWNER_PATCH" ] && [ -d frameworks/base/services ] || return 0
+    git -C frameworks/base apply --check -R "$GBOARD_OWNER_PATCH" 2>/dev/null && return 0   # sudah terpasang
+    if git -C frameworks/base apply "$GBOARD_OWNER_PATCH"; then
+        info "Tambalan: Play Store tidak bisa update Gboard ingres diam-diam"
+    else
+        err "Tambalan update owner Gboard tidak cocok lagi: perlindungan update hanya berlaku saat clean flash"
+    fi
+}
+fix_gboard() {
+    local apks f top sha got n=0
+    apks=$(gboard_gms_apks)
+    [ -n "$apks" ] || return 0   # build vanilla / susunan GApps berubah
+    case "${GAPPS:-}" in 0|vanilla|false) unpatch_gboard; return 0 ;; esac
+    if [ "${GBOARD_STOCK:-0}" = 1 ]; then
+        unpatch_gboard
+        return 0
+    fi
+    mkdir -p "$GBOARD_CACHE"
+    if ! sha=$(curl -fsSL --retry 2 "$GBOARD_URL.sha256" 2>/dev/null | awk '{print $1}') \
+            || ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+        err "Gboard ingres: rilis gboard-ingres tidak bisa dibaca, pakai Gboard bawaan GApps"
+        unpatch_gboard
+        return 0
+    fi
+    got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk" 2>/dev/null | awk '{print $1}')
+    if [ "$got" != "$sha" ]; then
+        info "Unduh Gboard ingres"
+        if ! curl -fL --retry 3 -o "$GBOARD_CACHE/Gboard-ingres.apk.part" "$GBOARD_URL"; then
+            err "Gboard ingres gagal diunduh, pakai Gboard bawaan GApps"
+            rm -f "$GBOARD_CACHE/Gboard-ingres.apk.part"; unpatch_gboard; return 0
+        fi
+        got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk.part" | awk '{print $1}')
+        if [ "$got" != "$sha" ]; then
+            err "Gboard ingres: sha256 tidak cocok, pakai Gboard bawaan GApps"
+            rm -f "$GBOARD_CACHE/Gboard-ingres.apk.part"; unpatch_gboard; return 0
+        fi
+        mv -f "$GBOARD_CACHE/Gboard-ingres.apk.part" "$GBOARD_CACHE/Gboard-ingres.apk"
+    fi
+    while IFS= read -r f; do
+        cmp -s "$GBOARD_CACHE/Gboard-ingres.apk" "$f" || { cp -f "$GBOARD_CACHE/Gboard-ingres.apk" "$f"; n=1; }
+        top=$(git -C "$(dirname "$f")" rev-parse --show-toplevel 2>/dev/null) && touch "$top/$GBOARD_MARK"
+    done <<<"$apks"
+    [ $n = 1 ] && info "Tambalan: Gboard ingres (Gboard Patches + setelan bawaan) menggantikan Gboard GApps (GBOARD_STOCK=1 = bawaan)"
+    fix_gboard_owner
+}
+
 patch_source() {
     fix_dv_cfg
     fix_aod_fade
@@ -785,6 +1027,12 @@ patch_source() {
     fix_status_bar_rows
     fix_per_app_dpi
     fix_bubbles
+    drop_google_installer
+    fix_gms_launcher
+    fix_gms_setupwizard
+    fix_gms_lfs
+    fix_gms_addons_dup
+    fix_gboard
 }
 
 # ------------------------------------------------------------------ sync
@@ -820,9 +1068,14 @@ do_sync() {
     mkdir -p .repo/local_manifests
     # local manifest lama (percobaan sebelumnya) bisa bentrok, singkirkan
     for f in .repo/local_manifests/*.xml; do
-        [ -e "$f" ] && [ "$(basename "$f")" != crdroid.xml ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
+        case "$(basename "$f")" in crdroid.xml|gapps.xml) continue ;; esac
+        [ -e "$f" ] && mv -f "$f" "$f.bak" && info "Menyingkirkan $(basename "$f")"
     done
     curl -fsSL -o .repo/local_manifests/crdroid.xml "$MANIFEST_URL" || { err "Gagal unduh local manifest"; exit 1; }
+    if want_gms; then
+        printf '%s\n' "$GMS_MANIFEST" > .repo/local_manifests/gapps.xml
+        info "GApps: vendor/gms (Evolution-X vendor_gms) ikut di-sync"
+    fi
 
     # sisa percobaan lama: folder ingres/xiaomi yang bukan hasil repo ini bikin
     # "unsupported checkout state" dan Android.bp lama (vendor common salah versi)
@@ -883,6 +1136,7 @@ do_sync() {
     restore_leftovers
     move_leftovers
     patch_source
+    { verify_gms_launcher && verify_gms_addons_dup; } || err "Periksa tambalan GApps sebelum build"
     ok "Source siap di $SRC"
 }
 
@@ -996,6 +1250,7 @@ do_build() {
     restore_leftovers
     move_leftovers
     patch_source
+    if want_gms; then verify_gms_launcher && verify_gms_addons_dup || exit 1; fi
     fix_kernel_headers
     info "Varian build: $VARIANT"
     if [ "${DECRYPT:-1}" = 0 ]; then export TARGET_DECRYPTED_DATA=false; info "/data terenkripsi"; else export TARGET_DECRYPTED_DATA=true; info "/data tanpa enkripsi (decrypt)"; fi
@@ -1006,10 +1261,62 @@ do_build() {
     info "ROM: $ROM_NAME"
     # shellcheck disable=SC1091
     source build/envsetup.sh >/dev/null
+    local gms_list g
+    case "${GAPPS:-1}" in
+        both|2|semua) gms_list="true false" ;;
+        0|vanilla)    gms_list="false" ;;
+        *)            gms_list="true" ;;
+    esac
+    if [[ "$gms_list" == *true* ]] && ! [ -f vendor/gms/gms_full.mk ]; then
+        err "GApps belum di-sync (vendor/gms tidak ada). Jalankan: bash $SCRIPT   (sync + build)"
+        echo "   atau build vanilla: GAPPS=0 bash $SCRIPT build"
+        exit 1
+    fi
+    mkdir -p "$HASIL_DIR"
+    for g in $gms_list; do
+        build_variant "$g" "$jobs"
+    done
+    echo "Durasi total: $(( ($(date +%s) - start) / 60 )) menit"
+    ok "BUILD BERHASIL"
+    ls -lh "$HASIL_DIR"
+    if [ "${GOFILE:-1}" != 0 ]; then
+        do_upload || echo "Upload GoFile gagal. Ulangi dengan: bash $SCRIPT upload"
+    else
+        echo "Ambil file di folder $HASIL_DIR lewat SFTP Termius."
+    fi
+}
+
+# Build satu varian: $1 = true (GApps) / false (vanilla), $2 = jumlah job
+build_variant() {
+    local gms="$1" jobs="$2" rc vstart name
+    vstart=$(date +%s)
+    export WITH_GMS="$gms"
+    if [ "$gms" = true ]; then
+        name="GApps"
+        export RELAX_USES_LIBRARY_CHECK=true   # APK Google punya uses-library opsional
+    else
+        name="vanilla (tanpa GApps)"
+        unset RELAX_USES_LIBRARY_CHECK
+    fi
+    # Vanilla: vendor/gms disembunyikan dari sistem build (.find-ignore), karena modulnya tetap
+    # membuat aturan pasang walau tidak dipilih, dan itu bentrok dengan berkas vendor/addons.
+    if [ -d vendor/gms ]; then
+        if [ "$gms" = true ]; then rm -f vendor/gms/.find-ignore; else : > vendor/gms/.find-ignore; fi
+    fi
+    info "Build $name"
     breakfast ingres "$VARIANT" || { err "breakfast ingres $VARIANT gagal (cek local manifest / sync)"; exit 1; }
+    # GApps <-> vanilla: file GApps lama masih tertinggal di out/ -> installclean
+    if [ -f .gms-ingres ] && [ "$(cat .gms-ingres)" != "$gms" ]; then
+        info "Varian GApps berganti: installclean dulu"
+        m installclean >/dev/null 2>&1 || true
+    elif ! [ -f .gms-ingres ] && [ -d out/target/product/ingres/product ]; then
+        info "Build crDroid lama (vanilla) ditemukan: installclean dulu"
+        m installclean >/dev/null 2>&1 || true
+    fi
+    echo "$gms" > .gms-ingres
     m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
-    echo "Durasi: $(( ($(date +%s) - start) / 60 )) menit"
+    echo "Durasi $name: $(( ($(date +%s) - vstart) / 60 )) menit"
 
     if [ "$rc" -ne 0 ]; then
         err "Build gagal. Ini penyebabnya (kirim screenshot bagian ini):"
@@ -1024,24 +1331,21 @@ do_build() {
             grep -n -A30 'Traceback (most recent call last)' "$LOG" | tail -n 40
         fi
         echo "------------------------------------------------------------"
-        echo "Setelah source ditambal, lanjutkan dengan: bash $SCRIPT"
+        echo "Setelah source ditambal, lanjutkan dengan: bash $SCRIPT build"
         exit 1
     fi
 
-    local p="out/target/product/ingres" zip
+    local p="out/target/product/ingres" zip out
     zip=$(ls -t "$p"/crDroidAndroid-17*-ingres*.zip 2>/dev/null | grep -v -- -ota | newest_zip)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
+    out="$(basename "$zip")"
+    [ "$gms" = true ] && out="${out%.zip}-GApps.zip"
     mkdir -p "$HASIL_DIR"
     clean_old_hasil
-    cp "$zip" $p/boot.img $p/dtbo.img $p/vendor_boot.img $p/recovery.img "$HASIL_DIR"/ 2>/dev/null
-    (cd "$HASIL_DIR" && sha256sum "$(basename "$zip")" > "$(basename "$zip").sha256")
-    ok "BUILD BERHASIL"
-    ls -lh "$HASIL_DIR"
-    if [ "${GOFILE:-1}" != 0 ]; then
-        do_upload || echo "Upload GoFile gagal. Ulangi dengan: bash $SCRIPT upload"
-    else
-        echo "Ambil file di folder $HASIL_DIR lewat SFTP Termius."
-    fi
+    cp "$zip" "$HASIL_DIR/$out"
+    cp $p/boot.img $p/dtbo.img $p/vendor_boot.img $p/recovery.img "$HASIL_DIR"/ 2>/dev/null
+    (cd "$HASIL_DIR" && sha256sum "$out" > "$out.sha256")
+    ok "Selesai: $out"
 }
 
 # ------------------------------------------------------------- GoFile
