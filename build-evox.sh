@@ -55,6 +55,7 @@
 #                      ini driver vendor V@0800.70 (V@0800.77 tidak stabil di ROM, dicabut 11/12/2026)
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
 #   KLIK_DOBEL=1       tanpa perbaikan ketukan daftar yang dihitung dua kali (default: diperbaiki)
+#   DEVICE_LOCK=1      tetap menyertakan DeviceLockController (default: tidak ikut ROM, dulu terus berhenti)
 #   CEK_DEX=0          tanpa cek keutuhan kode aplikasi hasil build (default: yang rusak dibuat ulang)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
@@ -667,6 +668,50 @@ fix_evox_upstream() {
     fi
 }
 
+# DeviceLockController = kunci HP cicilan milik AOSP, tidak dipakai di HP biasa. Kodenya sampai di HP
+# dalam keadaan rusak (Bad checksum, 27 dan 28/12/2026), jadi muncul "terus berhenti" setiap boot.
+# Aplikasinya tidak diikutkan ke apex com.android.devicelock (sama dengan CalyxOS, e5f5160). Penanda
+# fitur android.software.device_lock ikut hilang bersama aplikasinya, jadi layanannya tidak dijalankan.
+# Kalau penanda itu masih ditulis di tempat lain, layanan mencari aplikasi yang tidak ada dan HP
+# BOOTLOOP: karena itu dicek dulu, dan bila ada, tambalan dilewati. DEVICE_LOCK=1 = tanpa tambalan ini.
+DEVICELOCK_BP=packages/modules/DeviceLock/apex/Android.bp
+unpatch_devicelock() {
+    git -C packages/modules/DeviceLock checkout -q -- apex/Android.bp 2>/dev/null || true
+}
+fix_devicelock() {
+    [ -f "$DEVICELOCK_BP" ] || return 0   # source belum disinkron
+    unpatch_devicelock
+    [ "${DEVICE_LOCK:-0}" = 1 ] && return 0
+    local f lain sistem=frameworks/base/services/java/com/android/server/SystemServer.java
+    local -a tempat=()
+    for f in frameworks/native/data/etc frameworks/base/data/etc device/xiaomi vendor/xiaomi \
+             vendor/lineage vendor/evolution vendor/gms vendor/google vendor/ingres; do
+        [ -d "$f" ] && tempat+=("$f")
+    done
+    lain=$(grep -rlsE 'android\.software\.device_lock|com\.android\.devicelock[^"]*\.(apex|capex)' \
+        --include='*.xml' --include='*.mk' --include='*.bp' "${tempat[@]}" 2>/dev/null | head -n 1)
+    if [ -n "$lain" ] || ! grep -q 'hasSystemFeature(PackageManager.FEATURE_DEVICE_LOCK)' "$sistem"; then
+        err "DeviceLockController tetap disertakan supaya tidak bootloop (${lain:-SystemServer berubah})"
+        return 0
+    fi
+    if python3 - "$DEVICELOCK_BP" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+blok = [m for m in re.finditer(r"^apex \{\n.*?^\}\n", s, re.S | re.M) if '    name: "com.android.devicelock",\n' in m[0]]
+apps = '    apps: [\n        "DeviceLockController",\n    ],\n'
+if len(blok) != 1 or blok[0][0].count(apps) != 1: sys.exit(1)
+m = blok[0]
+open(p, "w").write(s[:m.start()] + m[0].replace(apps, "") + s[m.end():])
+PY
+    then
+        info "Tambalan: DeviceLockController (kunci HP cicilan) tidak ikut ROM, jadi tidak ada lagi \"terus berhenti\""
+    else
+        err "Susunan DeviceLock berubah, tambalannya dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 # Bug EvoX (26/12/2026, frameworks_base 20200340): klik daftar (ListView/GridView) dibuat langsung saat
 # jari diangkat, tapi klik lamanya yang tertunda 64 ms tidak ikut dihapus. Akibatnya satu ketukan
 # dihitung dua kali di semua aplikasi yang memakai daftar itu, mis. MT Manager: file terpilih lalu batal
@@ -927,6 +972,7 @@ fix_glass_fx() {
 
 unpatch_source() {
     unpatch_klik_dobel
+    unpatch_devicelock
     unpatch_glass_fx
     unpatch_status_bar_rows
     unpatch_per_app_dpi
@@ -1639,6 +1685,7 @@ patch_source() {
     fix_bubbles
     fix_glass_fx
     fix_klik_dobel
+    fix_devicelock
 }
 
 # Branch kernel yang dipakai sync terakhir (dari local manifest di source).
