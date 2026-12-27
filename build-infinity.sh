@@ -782,10 +782,37 @@ fix_bubbles() {
     return 0
 }
 
+# ---------- Animasi cas bawaan ROM (Ingres Parts) ----------
+# Tambalannya ada di repo Ingres Parts (chargeanim/patch.py): animasi cas SystemUI bisa dimatikan dari
+# Ingres Parts > Baterai > Animasi charger (Bawaan ROM / Ingres Parts / Mati), jadi tidak bertumpuk.
+# Tanpa setelan, animasi cas sama dengan bawaan ROM. CHARGE_ANIM=0 = bangun tanpa tambalan ini.
+CHARGE_ANIM_PATCH="packages/apps/IngresParts/chargeanim/patch.py"
+CHARGE_ANIM_FW="frameworks/base"
+
+unpatch_charge_anim() {
+    [ -f "$CHARGE_ANIM_PATCH" ] && [ -d "$CHARGE_ANIM_FW" ] || return 0
+    python3 "$CHARGE_ANIM_PATCH" lepas "$CHARGE_ANIM_FW" >/dev/null 2>&1 || true
+}
+
+fix_charge_anim() {
+    [ -f "$CHARGE_ANIM_PATCH" ] && [ -d "$CHARGE_ANIM_FW" ] || return 0
+    if [ "${CHARGE_ANIM:-1}" = 0 ]; then
+        unpatch_charge_anim
+        return 0
+    fi
+    if python3 "$CHARGE_ANIM_PATCH" pasang "$CHARGE_ANIM_FW"; then
+        info "Tambalan: animasi cas ROM bisa dimatikan (atur di Ingres Parts > Baterai > Animasi charger)"
+    else
+        err "SystemUI ROM ini berbeda, saklar animasi cas dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 unpatch_source() {
     unpatch_status_bar_rows
     unpatch_per_app_dpi
     unpatch_bubbles
+    unpatch_charge_anim
     unpatch_dax
     unpatch_remote_buttons
     unpatch_spatial_audio
@@ -1184,6 +1211,7 @@ patch_source() {
     fix_status_bar_rows
     fix_per_app_dpi
     fix_bubbles
+    fix_charge_anim
 }
 
 # ------------------------------------------------------------------ sync
