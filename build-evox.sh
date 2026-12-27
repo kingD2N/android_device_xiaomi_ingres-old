@@ -851,7 +851,34 @@ fix_bubbles() {
     return 0
 }
 
+# Efek kaca Ingres Parts: dialog dan pop-up blur, aplikasi mode gelap transparan, dan animasi layar
+# hidup (Ingres Parts > Layar & sentuhan > Kaca & blur sistem, dan Animasi layar mati). Semuanya
+# mati sampai dinyalakan. GLASS_FX=0 = bangun tanpa tambalan ini.
+GLASS_PATCH="packages/apps/IngresParts/glass/patch.py"
+GLASS_FW="frameworks/base"
+
+unpatch_glass_fx() {
+    [ -f "$GLASS_PATCH" ] && [ -d "$GLASS_FW" ] || return 0
+    python3 "$GLASS_PATCH" lepas "$GLASS_FW" >/dev/null 2>&1 || true
+}
+
+fix_glass_fx() {
+    [ -f "$GLASS_PATCH" ] && [ -d "$GLASS_FW" ] || return 0
+    if [ "${GLASS_FX:-1}" = 0 ]; then
+        unpatch_glass_fx
+        return 0
+    fi
+    if python3 "$GLASS_PATCH" pasang "$GLASS_FW"; then
+        info "Tambalan: kaca & blur sistem, animasi layar hidup (atur di Ingres Parts, GLASS_FX=0 = tanpa)"
+    else
+        unpatch_glass_fx
+        err "frameworks/base EvoX berubah, tambalan kaca & blur dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 unpatch_source() {
+    unpatch_glass_fx
     unpatch_status_bar_rows
     unpatch_per_app_dpi
     unpatch_bubbles
@@ -1561,6 +1588,7 @@ patch_source() {
     fix_status_bar_rows
     fix_per_app_dpi
     fix_bubbles
+    fix_glass_fx
 }
 
 # Branch kernel yang dipakai sync terakhir (dari local manifest di source).
