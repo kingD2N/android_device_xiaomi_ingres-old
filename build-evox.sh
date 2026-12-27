@@ -54,6 +54,7 @@
 #   GPU_DRIVER=1       kernel 6.6, PERCOBAAN: ganti driver GPU ke Adreno V@0800.77. Bawaan build
 #                      ini driver vendor V@0800.70 (V@0800.77 tidak stabil di ROM, dicabut 11/12/2026)
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
+#   KLIK_DOBEL=1       tanpa perbaikan ketukan daftar yang dihitung dua kali (default: diperbaiki)
 #   CEK_DEX=0          tanpa cek keutuhan kode aplikasi hasil build (default: yang rusak dibuat ulang)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
@@ -666,6 +667,51 @@ fix_evox_upstream() {
     fi
 }
 
+# Bug EvoX (26/12/2026, frameworks_base 20200340): klik daftar (ListView/GridView) dibuat langsung saat
+# jari diangkat, tapi klik lamanya yang tertunda 64 ms tidak ikut dihapus. Akibatnya satu ketukan
+# dihitung dua kali di semua aplikasi yang memakai daftar itu, mis. MT Manager: file terpilih lalu batal
+# lagi. Klik yang tertunda dibuang (sama dengan crDroid, asal kodenya). Berhenti sendiri setelah
+# diperbaiki EvoX. KLIK_DOBEL=1 = tanpa tambalan ini.
+KLIK_SRC=frameworks/base/core/java/android/widget/AbsListView.java
+unpatch_klik_dobel() {
+    git -C frameworks/base checkout -q -- "${KLIK_SRC#frameworks/base/}" 2>/dev/null || true
+}
+fix_klik_dobel() {
+    [ -f "$KLIK_SRC" ] || return 0   # source belum disinkron
+    unpatch_klik_dobel
+    [ "${KLIK_DOBEL:-0}" = 1 ] && return 0
+    python3 - "$KLIK_SRC" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+def bagian(awal, akhir, dari):
+    i = s.find(awal, dari)
+    j = s.find(akhir, i) if i >= 0 else -1
+    if j < 0: sys.exit(2)
+    return i, j
+a = s.find("    private void onTouchUp(MotionEvent ev) {\n")
+if a < 0: sys.exit(2)
+i, j = bagian("mTouchModeReset = new Runnable() {\n", "};\n", a)
+k = s.find("} else {\n", j)
+KLIK = """                                        if (!mDataChanged && !mIsDetaching
+                                                && isAttachedToWindow()) {
+                                            performClick.run();
+                                        }
+"""
+tertunda = s[i:j].count("performClick.run()")
+langsung = s[a:i].count("performClick.run()") + s[j:k].count("performClick.run()")
+if tertunda == 0 or langsung == 0: sys.exit(3)      # hanya satu klik: tidak ada bug
+if s[i:j].count(KLIK) != 1: sys.exit(2)
+open(p, "w").write(s[:i] + s[i:j].replace(KLIK, "") + s[j:])
+PY
+    case $? in
+        0) info "Tambalan: ketukan di daftar tidak lagi dihitung dua kali (bug EvoX, mis. MT Manager)" ;;
+        3) ;;   # sudah benar di EvoX
+        *) err "Kode daftar EvoX berubah, tambalan klik dobel dilewati (ROM tetap bisa di-build)" ;;
+    esac
+    return 0
+}
+
 # Gboard ingres: Gboard Patches (jasonwu1994/Gboard-patches) + "Ingres default settings"
 # (setelan Gboard Patches bawaan dipulihkan sekali saat Gboard pertama dibuka; setelan pengguna
 # tidak pernah ditimpa). Dibuat workflow gboard-ingres.yml di kingD2N/APK, rilis tetap
@@ -880,6 +926,7 @@ fix_glass_fx() {
 }
 
 unpatch_source() {
+    unpatch_klik_dobel
     unpatch_glass_fx
     unpatch_status_bar_rows
     unpatch_per_app_dpi
@@ -1591,6 +1638,7 @@ patch_source() {
     fix_per_app_dpi
     fix_bubbles
     fix_glass_fx
+    fix_klik_dobel
 }
 
 # Branch kernel yang dipakai sync terakhir (dari local manifest di source).
