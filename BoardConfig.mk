@@ -13,6 +13,12 @@ TARGET_DECRYPTED_DATA ?= true
 # Inherit from xiaomi sm8450-common
 include device/xiaomi/sm8450-common/BoardConfigCommon.mk
 
+# Build tanpa GApps: ruang kosong di product untuk NikGapps crDroid official (sekitar 986 MB).
+# 1188036608 = nilai bawaan crDroid (vendor/lineage/config/BoardConfigReservedSize.mk).
+ifneq ($(WITH_GMS),true)
+BOARD_PRODUCTIMAGE_PARTITION_RESERVED_SIZE := 1188036608
+endif
+
 # Inherit from the proprietary version
 include vendor/xiaomi/ingres/BoardConfigVendor.mk
 

@@ -1,0 +1,11 @@
+<!--
+     Copyright (C) 2026 kingD2N
+     SPDX-License-Identifier: Apache-2.0
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="android.overlay.ingres.gms">
+    <application android:hasCode="false" />
+    <overlay android:targetPackage="android"
+                   android:isStatic="true"
+                   android:priority="99"/>
+</manifest>

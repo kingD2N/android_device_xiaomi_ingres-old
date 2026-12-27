@@ -16,7 +16,8 @@
 #   JOBS=<angka>       jumlah job build (default: tanpa batas, semua core)
 #   VARIANT=user       user (rilis, default) / userdebug / eng
 #   GAPPS=1            build dengan GApps (default, dari Evolution-X vendor_gms)
-#   GAPPS=0            build vanilla tanpa GApps (seperti crDroid resmi)
+#   GAPPS=0            build vanilla tanpa GApps (seperti crDroid resmi; GApps-nya NikGapps crDroid
+#                      official, di-flash terpisah. Jangan di-flash di atas zip -GApps)
 #   GAPPS=both         build dua-duanya berurutan (GApps lalu vanilla)
 #   GBOARD_STOCK=1     Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
 #   GOOGLE_INSTALLER=1 pemasang aplikasi Google (default: pemasang bawaan crDroid)

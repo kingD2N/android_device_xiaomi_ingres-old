@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 kingD2N
+     SPDX-License-Identifier: Apache-2.0
+
+     Hanya build GApps (lineage_ingres.mk). Paket GApps Evolution-X tidak membawa setelan ini karena
+     di EvoX letaknya di vendor/evolution; tanpa ini fitur Google di bawah tidak aktif di crDroid.
+     Nilainya disamakan dengan NikGapps crDroid official (Android 17). System Intelligence,
+     Smartspace, dan Circle to Search sudah diatur crDroid sendiri.
+-->
+<resources>
+    <!-- Google Assistant/Gemini, suara, dan Android Auto -->
+    <string name="config_defaultAssistant" translatable="false">com.google.android.googlequicksearchbox</string>
+    <string name="config_systemSpeechRecognizer" translatable="false">com.google.android.tts</string>
+    <string name="config_systemAutomotiveProjection" translatable="false">com.google.android.projection.gearhead</string>
+
+    <!-- Isi otomatis, sandi, dan kunci sandi Google -->
+    <string name="config_defaultAutofillService" translatable="false">com.google.android.gms/.autofill.service.AutofillService</string>
+    <string name="config_defaultCredentialManagerHybridService" translatable="false">com.google.android.gms/.auth.api.credentials.credman.service.RemoteService</string>
+    <string name="config_oemCredentialManagerDialogComponent" translatable="false">com.google.android.gms/.identitycredentials.ui.CredentialChooserActivity</string>
+
+    <!-- Kesehatan Digital dan pengawasan keluarga -->
+    <string name="config_systemWellbeing" translatable="false">com.google.android.apps.wellbeing</string>
+    <string name="config_defaultWellbeingPackage" translatable="false">com.google.android.apps.wellbeing</string>
+    <string name="config_defaultDndAccessPackages" translatable="false">com.google.android.gms:com.google.android.apps.wellbeing</string>
+    <string name="config_systemSupervision" translatable="false">com.google.android.gms.supervision</string>
+    <string name="config_defaultSupervisionProfileOwnerComponent" translatable="false">com.google.android.gms/.kids.account.receiver.ProfileOwnerReceiver</string>
+
+    <!-- Pemindai QR dan dompet -->
+    <string name="config_defaultQrCodeComponent" translatable="false">com.google.android.gms/.mlkit.barcode.ui.PlatformBarcodeScanningActivityProxy</string>
+    <string name="config_defaultWallet" translatable="false">com.google.android.gms</string>
+
+    <!-- Peran Layanan Google Play -->
+    <string name="config_systemActivityRecognizer" translatable="false">com.google.android.gms</string>
+    <string name="config_systemCallStreaming" translatable="false">com.google.android.gms</string>
+    <string name="config_systemCompanionDeviceProvider" translatable="false">com.google.android.gms</string>
+    <string name="config_systemDependencyInstaller" translatable="false">com.google.android.gms</string>
+    <string name="config_systemGameService" translatable="false">com.google.android.gms</string>
+    <string name="config_devicePolicyManagementUpdater" translatable="false">com.google.android.gms</string>
+    <string name="config_defaultNetworkRecommendationProviderPackage" translatable="false">com.google.android.gms</string>
+    <string name="config_primaryLocationTimeZoneProviderPackageName" translatable="false">com.google.android.gms</string>
+    <string name="config_appsAuthorizedForSharedAccounts" translatable="false">;com.android.vending;com.android.settings;</string>
+
+    <!-- Perlindungan perangkat (Pemeriksaan Identitas, Perlindungan Lanjutan) -->
+    <string name="identity_check_settings_action" translatable="false">com.google.android.gms.personalsafety.settings.IDENTITY_CHECK_SWITCH</string>
+    <string name="identity_check_settings_package_name" translatable="false">com.google.android.gms</string>
+    <string name="config_help_url_action_disabled_by_advanced_protection" translatable="false">intent:#Intent;action=com.google.android.gms.settings.ADVANCED_PROTECTION;package=com.google.android.gms;end</string>
+    <string name="config_intrusionDetectionEventTransport" translatable="false">com.google.android.gms/.intrusiondetection.service.IntrusionDetectionEventTransportService</string>
+
+    <!-- Notifikasi pintar dan akses notifikasi bawaan -->
+    <string name="config_defaultAssistantAccessComponent" translatable="false">com.google.android.as/com.google.android.apps.miphone.aiai.common.notification.service.AiAiNotificationAssistantService</string>
+    <string name="config_defaultListenerAccessPackages" translatable="false">com.android.launcher3:com.google.android.apps.nexuslauncher:com.google.android.apps.restore:com.google.android.setupwizard:com.google.android.apps.pixelmigrate:com.google.android.as:com.google.android.projection.gearhead</string>
+</resources>
