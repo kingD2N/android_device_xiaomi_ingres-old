@@ -54,6 +54,7 @@
 #   GPU_DRIVER=1       kernel 6.6, PERCOBAAN: ganti driver GPU ke Adreno V@0800.77. Bawaan build
 #                      ini driver vendor V@0800.70 (V@0800.77 tidak stabil di ROM, dicabut 11/12/2026)
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
+#   CEK_DEX=0          tanpa cek keutuhan kode aplikasi hasil build (default: yang rusak dibuat ulang)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -69,6 +70,7 @@ LOG="$HOME/build-evox.log"
 MANIFEST_URL="https://raw.githubusercontent.com/kingD2N/android_device_xiaomi_ingres-old/evox-cnb/local_manifests/evox.xml"
 HASIL_DIR="$HOME/hasil-evox"
 KCEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/cek-kernel.sh"
+DEXCEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius/cek-dex.py"
 KERNEL_PATH="kernel/xiaomi/sm8450"
 KERNEL_LTS_BRANCH="lineageOS-24-A17-LTS"   # percobaan LTS berikutnya (KERNEL_LTS=1)
 KERNEL_LTS_OLD="lineage-24.0-a17-lts"      # nama lama branch yang sama (sync sebelum 29/11/2026)
@@ -1967,6 +1969,22 @@ do_build() {
     fi
 }
 
+# Aplikasi yang kodenya rusak di out/ (disk/RAM server, build terputus) tidak menggagalkan build, tapi
+# berhenti terus di HP, dan build berikutnya memakai lagi berkas rusak itu. Hasil build modulnya
+# dibuang supaya dibuat ulang. Berhasil (0) = ada yang dibuang, jadi perlu build lagi. CEK_DEX=0 = lewati.
+buang_dex_rusak() {
+    [ "${CEK_DEX:-1}" != 0 ] && [ -d "$SRC/out/target/product/ingres" ] || return 1
+    local t rc
+    t=$(mktemp) || return 1
+    if ! curl -fsSL "$DEXCEK_URL?$(date +%s)" -o "$t"; then
+        echo "Pemeriksa keutuhan aplikasi tidak bisa diunduh, dilewati."
+        rm -f "$t"; return 1
+    fi
+    python3 "$t" bersih "$SRC"; rc=$?
+    rm -f "$t"
+    [ "$rc" = 3 ]
+}
+
 # Build satu varian: $1 = true (GApps) / false (vanilla), $2 = jumlah job
 build_variant() {
     local gms="$1" jobs="$2" rc vstart name
@@ -1981,8 +1999,21 @@ build_variant() {
         m installclean >/dev/null 2>&1 || true
     fi
     echo "$gms" > .gms-ingres
+    info "Cek keutuhan aplikasi sisa build sebelumnya"
+    buang_dex_rusak && info "Aplikasi yang rusak dibuang, dibuat ulang di build ini"
     m evolution ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
+    if [ "$rc" -eq 0 ]; then
+        info "Cek keutuhan aplikasi hasil build"
+        if buang_dex_rusak; then
+            err "Ada aplikasi yang rusak saat build. Sudah dibuang, build dilanjutkan sekali lagi (sebentar)"
+            m evolution ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
+            rc=${PIPESTATUS[0]}
+            if [ "$rc" -eq 0 ] && buang_dex_rusak; then
+                err "Aplikasi di atas MASIH rusak setelah dibuat ulang: disk atau RAM server perlu dicek. Kirim screenshot ini"
+            fi
+        fi
+    fi
     echo "Durasi $name: $(( ($(date +%s) - vstart) / 60 )) menit"
 
     if [ "$rc" -ne 0 ]; then
