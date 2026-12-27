@@ -612,6 +612,25 @@ verify_gms_setupwizard() {
     return 1
 }
 
+# Aplikasi inti yang tetap memakai versi crDroid. Setelan dan launcher crDroid mencarinya dengan
+# nama paket com.android.*, sedangkan pengganti dari vendor_gms bernama com.google.android.*
+# (di EvoX namanya diganti lewat overlay). Akibatnya menunya hilang di build GApps:
+#   SettingsIntelligence -> kolom pencarian Setelan
+#   ThemePicker          -> Wallpaper & gaya (Setelan dan layar utama)
+#   AvatarPicker         -> pilih foto profil pengguna
+GMS_CORE_RE='^[[:space:]]*(SettingsIntelligenceGooglePrebuilt|WallpaperPickerGoogleRelease|AvatarPickerGoogle)[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+fix_gms_core_apps() {
+    local f n
+    for f in vendor/gms/gms*.mk; do
+        [ -f "$f" ] || continue
+        n=$(grep -cE "$GMS_CORE_RE" "$f")
+        [ "$n" -gt 0 ] || continue
+        sed -i -E "/$GMS_CORE_RE/d" "$f"
+        info "Tambalan: pencarian Setelan, Wallpaper & gaya, foto profil tetap versi crDroid di $(basename "$f") ($n paket)"
+    done
+    return 0
+}
+
 # Ikon Cuaca dobel di build GApps: Pixel Weather (GApps) dan OmniJaws (cuaca bawaan crDroid),
 # dua-duanya bernama "Cuaca". Ikon OmniJaws disembunyikan dari daftar aplikasi; layanannya tetap
 # jalan untuk cuaca di layar kunci dan dibuka dari Setelan crDroid > Layar kunci > Setelan cuaca.
@@ -1112,6 +1131,7 @@ patch_source() {
     drop_google_installer
     fix_gms_launcher
     fix_gms_setupwizard
+    fix_gms_core_apps
     fix_gms_lfs
     fix_gms_addons_dup
     fix_gboard
