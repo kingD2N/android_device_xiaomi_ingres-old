@@ -35,6 +35,11 @@
 
 set -uo pipefail
 
+# ~/build-mixos.sh (disimpan oleh termius/mixos.sh) selalu berarti MIX OS, juga bila dijalankan langsung.
+if [ "$(basename "$0")" = build-mixos.sh ] && [ -z "${MIXOS_DIR:-}" ] && [ -f "$HOME/.mixos/mixos.sh" ]; then
+    MIXOS_DIR="$HOME/.mixos"; SRC="${SRC:-$HOME/mixos}"
+fi
+
 ROM=los24
 ROM_NAME="LineageOS 24"
 ROM_MANIFEST="https://github.com/LineageOS/android"; ROM_BRANCH="lineage-24.0"
