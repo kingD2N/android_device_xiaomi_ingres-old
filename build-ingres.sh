@@ -773,9 +773,29 @@ PY
     return 0
 }
 
+# ---------- Zip akhir untuk bot server ----------
+# LineageOS membuat zip ROM dengan "ln -f": satu berkas dengan dua nama. Bot ServerHive menolaknya
+# ("Symbolic links or unsafe files are not allowed"), jadi tombol Download di Telegram hanya berisi
+# super_empty.img. Diganti "mv -f", sama dengan Evolution X yang zip-nya diterima bot.
+BACON_MK="vendor/lineage/build/tasks/bacon.mk"
+unpatch_zip_bot() {
+    grep -qs 'mv -f $(INTERNAL_OTA_PACKAGE_TARGET) $(LINEAGE_TARGET_PACKAGE)' "$BACON_MK" || return 0
+    git -C vendor/lineage checkout -q -- build/tasks/bacon.mk 2>/dev/null || true
+}
+fix_zip_bot() {
+    [ -f "$BACON_MK" ] || return 0
+    grep -q 'mv -f $(INTERNAL_OTA_PACKAGE_TARGET) $(LINEAGE_TARGET_PACKAGE)' "$BACON_MK" && return 0
+    if grep -q 'ln -f $(INTERNAL_OTA_PACKAGE_TARGET) $(LINEAGE_TARGET_PACKAGE)' "$BACON_MK"; then
+        sed -i 's/ln -f $(INTERNAL_OTA_PACKAGE_TARGET) $(LINEAGE_TARGET_PACKAGE)/mv -f $(INTERNAL_OTA_PACKAGE_TARGET) $(LINEAGE_TARGET_PACKAGE)/' "$BACON_MK"
+        info "Tambalan: zip ROM bisa diunggah bot server ke Telegram"
+    fi
+    return 0
+}
+
 unpatch_source() {
     if [ -n "${MIXOS_DIR:-}" ]; then mixos_unpatch; fi
     unpatch_soong_rbe
+    unpatch_zip_bot
     unpatch_status_bar_rows
     unpatch_per_app_dpi
     unpatch_bubbles
@@ -1169,6 +1189,7 @@ PY
 
 patch_source() {
     fix_soong_rbe
+    fix_zip_bot
     fix_dv_cfg
     fix_aod_fade
     fix_per_app_refresh_rate
