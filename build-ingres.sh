@@ -1229,6 +1229,7 @@ do_sync() {
         exit 1
     fi
     mkdir -p "$SRC" && cd "$SRC" || exit 1
+    label_bot lepas
     local cur_url cur_branch
     cur_url=$(git -C .repo/manifests config remote.origin.url 2>/dev/null || true)
     cur_branch=$(git -C .repo/manifests config branch.default.merge 2>/dev/null | sed 's#refs/heads/##' || true)
@@ -1403,6 +1404,24 @@ BZL
 
 # ----------------------------------------------------------------- build
 # Logo ROM di terminal, bila ROM-nya punya (MIX OS)
+# Bot server mengambil nama dan logo ROM dari pemilik alamat manifest (profil GitHub-nya), jadi ROM turunan
+# terbaca sebagai ROM dasarnya. ROM_LABEL (diisi mixos.sh) dipasang sebagai alamat itu selama build saja;
+# isi source tetap dari ROM_MANIFEST, dan alamat asli dikembalikan saat skrip selesai, gagal, atau sebelum sync.
+label_bot() {
+    local d="$SRC/.repo/manifests" u
+    [ -n "${ROM_LABEL:-}" ] && [ -d "$d" ] || return 0
+    u=$(git -C "$d" config remote.origin.url 2>/dev/null)
+    case "$1" in
+        pasang)
+            [ "${u%.git}" = "$ROM_MANIFEST" ] || [ "$u" = "$ROM_LABEL" ] || return 0
+            git -C "$d" config remote.origin.url "$ROM_LABEL" || return 0
+            trap 'label_bot lepas' EXIT
+            info "Bot server: nama ROM selama build = $ROM_NAME ($ROM_LABEL)" ;;
+        lepas) [ "$u" != "$ROM_LABEL" ] || git -C "$d" config remote.origin.url "$ROM_MANIFEST" ;;
+    esac
+    return 0
+}
+
 logo_rom() { if declare -F mixos_logo >/dev/null; then mixos_logo "$@"; fi; return 0; }
 
 do_build() {
@@ -1430,6 +1449,7 @@ do_build() {
     local start rc
     start=$(date +%s)
     info "ROM: $ROM_NAME"
+    label_bot pasang
     # shellcheck disable=SC1091
     source build/envsetup.sh >/dev/null
     local gms_list g
