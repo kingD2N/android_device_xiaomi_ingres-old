@@ -49,6 +49,15 @@ ok()   { echo -e "\033[1;32m[OK]\033[0m $*"; }
 info() { echo -e "\033[1;34m[..]\033[0m $*"; }
 err()  { echo -e "\033[1;31m[GAGAL]\033[0m $*" >&2; }
 
+# MIX OS (ROM kingD2N berbasis LineageOS 24): termius/mixos.sh mengisi MIXOS_DIR = folder repo MIX OS.
+# mixos.sh di dalamnya mengganti nama ROM, sesi, log, dan folder hasil, lalu memberi mixos_patch,
+# mixos_unpatch, dan mixos_zip. Kosong = LineageOS 24 biasa, tidak ada yang berubah.
+if [ -n "${MIXOS_DIR:-}" ]; then
+    [ -f "$MIXOS_DIR/mixos.sh" ] || { err "Repo MIX OS tidak ada di $MIXOS_DIR"; exit 1; }
+    # shellcheck disable=SC1091
+    . "$MIXOS_DIR/mixos.sh"
+fi
+
 # repo: /usr/bin/repo di server versi lama dan tidak bisa diperbarui (bukan milik akun ini), jadi
 # muncul "A new version of repo ... The launcher is not writable". Pakai launcher terbaru dari
 # .repo/repo/repo (disalin ke ~/bin/repo); bila belum ada, repo bawaan server.
@@ -194,7 +203,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' MAINTAINER='${MAINTAINER:-kingD2N}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="MIXOS_DIR='${MIXOS_DIR:-}' MIXOS_VERSION='${MIXOS_VERSION:-}' SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' MAINTAINER='${MAINTAINER:-kingD2N}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -638,6 +647,7 @@ fix_charge_anim() {
 }
 
 unpatch_source() {
+    if [ -n "${MIXOS_DIR:-}" ]; then mixos_unpatch; fi
     unpatch_status_bar_rows
     unpatch_per_app_dpi
     unpatch_bubbles
@@ -1048,6 +1058,7 @@ patch_source() {
     fix_per_app_dpi
     fix_bubbles
     fix_charge_anim
+    if [ -n "${MIXOS_DIR:-}" ]; then mixos_patch; fi
 }
 
 # ------------------------------------------------------------------ sync
@@ -1102,7 +1113,7 @@ do_sync() {
     }
 
     unpatch_source
-    local n rc synced=0 cfail d slog="$HOME/sync-los24.log"
+    local n rc synced=0 cfail d slog="$HOME/sync-$ROM.log"
     for n in 1 2 3; do
         info "repo sync (percobaan $n/3)"
         repo sync -c --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune --force-remove-dirty 2>&1 | tee "$slog"
@@ -1335,6 +1346,7 @@ build_variant() {
     zip=$(ls -t "$p"/lineage-24.0-*-ingres.zip 2>/dev/null | newest_zip)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
     out="$(basename "$zip")"
+    [ -n "${MIXOS_DIR:-}" ] && out="$(mixos_zip "$out")"
     [ "$gms" = true ] && out="${out%.zip}-GApps.zip"
     clean_old_hasil
     cp "$zip" "$HASIL_DIR/$out"
