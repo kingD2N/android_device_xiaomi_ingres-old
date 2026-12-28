@@ -18,7 +18,8 @@
 #   GAPPS=1            build dengan GApps (default, dari Evolution-X vendor_gms)
 #   GAPPS=0            build vanilla tanpa GApps
 #   GAPPS=both         build dua-duanya berurutan (GApps lalu vanilla)
-#   GOOGLE_SETUP=1     tetap pasang Pixel/Google Setup (default: dibuang, crash di LOS 24)
+#   GOOGLE_SETUP=1     setup awal Google (akun Google saat boot pertama; bawaan MIX OS). Pixel Setup
+#                      selalu dibuang karena crash. Default LineageOS 24: tanpa setup Google
 #   MAINTAINER=nama    nama maintainer di versi ROM & nama zip (default: kingD2N)
 #   SIGN=0             build test-keys (default: ditandatangani kunci pribadi di ~/.ingres-keys)
 #   SIGN_NEW=1         sengaja kunci tanda tangan baru (penjaga kunci; pengguna wajib clean flash)
@@ -413,20 +414,70 @@ verify_gms_launcher() {
     return 0
 }
 
-# Pixel Setup (SetupWizardPixelPrebuilt) dari vendor_gms Evolution-X crash di LineageOS 24
-# ("Pixel Setup keeps stopping" saat boot pertama). Paket setup Google dibuang dari daftar GApps,
-# sama seperti yang dilakukan zip debloat; setup awal ditangani LineageSetupWizard.
-# Akun Google tetap bisa ditambahkan lewat Setelan. GOOGLE_SETUP=1 = tetap pakai setup Google.
+# Setup awal Google (akun Google saat boot pertama). Susunannya sama dengan MindTheGapps di basis
+# LineageOS: SetupWizardPrebuilt + PartnerSetupPrebuilt dari vendor_gms, halamannya diatur
+# LineageSetupWizard (wizard_script.xml). Dua hal di vendor_gms dibetulkan:
+#   - SetupWizardPixelPrebuilt dibuang: khusus Pixel, crash di sini ("Pixel Setup keeps stopping").
+#   - LineageSetupWizard tidak lagi digantikan SetupWizardPrebuilt (LOCAL_OVERRIDES_PACKAGES).
+# Tanpa setup Google, perlindungan reset pabrik (FRP) dari ROM sebelumnya tidak pernah bisa dibuka
+# sesudah format data: kunci layar ditolak ("Cannot change credential while factory reset
+# protection is active"), begitu juga akun dan pemasangan aplikasi.
+# GOOGLE_SETUP=1 = dengan setup Google (bawaan MIX OS). 0 = hanya LineageSetupWizard (bawaan
+# LineageOS 24 sampai susunan ini terbukti di HP).
 GMS_SUW_RE='^[[:space:]]*(SetupWizardPixelPrebuilt|SetupWizardPrebuilt|PartnerSetupPrebuilt)[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+GMS_PIXEL_SUW_RE='^[[:space:]]*SetupWizardPixelPrebuilt[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+GMS_GOOGLE_SUW_RE='^[[:space:]]*SetupWizardPrebuilt[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+GMS_SUW_OVERRIDE_RE='^LOCAL_OVERRIDES_PACKAGES.*[[:space:]=]LineageSetupWizard([[:space:]]|$)'
+# Android.mk SetupWizardPrebuilt yang masih menggantikan LineageSetupWizard
+gms_suw_overrides() {
+    [ -d vendor/gms ] || return 0
+    grep -rlE --include=Android.mk "$GMS_SUW_OVERRIDE_RE" vendor/gms 2>/dev/null || true
+}
 fix_gms_setupwizard() {
-    [ "${GOOGLE_SETUP:-0}" = 1 ] && return 0
+    [ -d vendor/gms ] || return 0
+    local f n re="$GMS_PIXEL_SUW_RE" what="Pixel Setup"
+    [ "${GOOGLE_SETUP:-0}" = 0 ] && { re="$GMS_SUW_RE"; what="Pixel/Google Setup"; }
+    for f in vendor/gms/gms*.mk; do
+        [ -f "$f" ] || continue
+        n=$(grep -cE "$re" "$f")
+        [ "$n" -gt 0 ] || continue
+        sed -i -E "/$re/d" "$f"
+        info "Tambalan: $what dibuang dari $(basename "$f") ($n paket)"
+    done
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        sed -i -E '/^LOCAL_OVERRIDES_PACKAGES/ s/([[:space:]=])LineageSetupWizard([[:space:]]|$)/\1\2/' "$f"
+        info "Tambalan: setup awal ROM tetap dipasang bersama setup Google"
+    done < <(gms_suw_overrides)
+    return 0
+}
+verify_gms_setupwizard() {
+    [ "${GOOGLE_SETUP:-0}" = 0 ] && return 0
+    local bad=""
+    grep -qE "$GMS_GOOGLE_SUW_RE" vendor/gms/gms_full.mk 2>/dev/null || bad="setup Google tidak ada di gms_full.mk"
+    grep -qE "$GMS_PIXEL_SUW_RE" vendor/gms/gms_full.mk 2>/dev/null && bad="Pixel Setup masih ada di gms_full.mk"
+    [ -n "$(gms_suw_overrides)" ] && bad="setup awal ROM masih digantikan setup Google"
+    [ -z "$bad" ] && return 0
+    err "Setup awal GApps tidak beres: $bad (susunan vendor_gms berubah)."
+    err "Perbaiki fix_gms_setupwizard, atau build dengan GOOGLE_SETUP=0 (tanpa setup Google)."
+    return 1
+}
+
+# Aplikasi inti yang tetap memakai versi ROM. Setelan dan launcher LineageOS mencarinya dengan
+# nama paket com.android.*, sedangkan pengganti dari vendor_gms bernama com.google.android.*
+# (di EvoX namanya diganti lewat overlay). Akibatnya menunya hilang di build GApps:
+#   SettingsIntelligence -> kolom pencarian Setelan
+#   ThemePicker          -> Wallpaper & gaya (Setelan dan layar utama)
+#   AvatarPicker         -> pilih foto profil pengguna
+GMS_CORE_RE='^[[:space:]]*(SettingsIntelligenceGooglePrebuilt|WallpaperPickerGoogleRelease|AvatarPickerGoogle)[_A-Za-z0-9.-]*[[:space:]]*(\\)?$'
+fix_gms_core_apps() {
     local f n
     for f in vendor/gms/gms*.mk; do
         [ -f "$f" ] || continue
-        n=$(grep -cE "$GMS_SUW_RE" "$f")
+        n=$(grep -cE "$GMS_CORE_RE" "$f")
         [ "$n" -gt 0 ] || continue
-        sed -i -E "/$GMS_SUW_RE/d" "$f"
-        info "Tambalan: Pixel/Google Setup dibuang dari $(basename "$f") ($n paket, setup awal pakai LineageSetupWizard)"
+        sed -i -E "/$GMS_CORE_RE/d" "$f"
+        info "Tambalan: pencarian Setelan, Wallpaper & gaya, foto profil tetap versi ROM di $(basename "$f") ($n paket)"
     done
     return 0
 }
@@ -1049,6 +1100,7 @@ patch_source() {
     fix_package_installer
     fix_gms_launcher
     fix_gms_setupwizard
+    fix_gms_core_apps
     fix_gms_lfs
     fix_gboard
     fix_dax
@@ -1163,6 +1215,7 @@ do_sync() {
     move_leftovers
     patch_source
     verify_gms_launcher || err "Periksa tambalan launcher sebelum build"
+    if want_gms; then verify_gms_setupwizard || true; fi
     ok "Source siap di $SRC"
 }
 
@@ -1265,6 +1318,7 @@ do_build() {
     move_leftovers
     patch_source
     verify_gms_launcher || exit 1
+    if want_gms; then verify_gms_setupwizard || exit 1; fi
     fix_kernel_headers
     set_maintainer
     setup_signing
@@ -1299,6 +1353,18 @@ do_build() {
     else
         echo "Ambil file di folder $HASIL_DIR lewat SFTP Termius."
     fi
+}
+
+# Pastikan GApps benar-benar masuk ROM. Layanan Google Play ada di dalam APEX gmssystem.
+cek_gapps() {   # cek_gapps <out/target/product/ingres>
+    local kurang="" x f
+    for x in "Layanan Google Play;*google.android.gmssystem*.apex" "Play Store;Phonesky.apk" "Google Services Framework;GoogleServicesFramework.apk"; do
+        f=$(find "$1/product" "$1/system_ext" "$1/system" -name "${x#*;}" -size +100k -print -quit 2>/dev/null)
+        [ -n "$f" ] || kurang="$kurang${kurang:+, }${x%%;*}"
+    done
+    if [ -z "$kurang" ]; then ok "GApps ada di ROM: Layanan Google Play, Play Store, Google Services Framework"
+    else err "GApps TIDAK lengkap di ROM ini, tidak ditemukan: $kurang. Kirim screenshot ini sebelum di-flash."; fi
+    return 0
 }
 
 # Build satu varian: $1 = true (GApps) / false (vanilla), $2 = jumlah job
@@ -1348,6 +1414,7 @@ build_variant() {
     out="$(basename "$zip")"
     [ -n "${MIXOS_DIR:-}" ] && out="$(mixos_zip "$out")"
     [ "$gms" = true ] && out="${out%.zip}-GApps.zip"
+    [ "$gms" = true ] && cek_gapps "$p"
     clean_old_hasil
     cp "$zip" "$HASIL_DIR/$out"
     cp $p/boot.img $p/dtbo.img $p/vendor_boot.img $p/recovery.img "$HASIL_DIR"/ 2>/dev/null
