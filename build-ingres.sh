@@ -703,8 +703,39 @@ fix_charge_anim() {
     return 0
 }
 
+# ---------- Alat build di server RBE ----------
+# Alat RBE server menambah import "android/soong/remoteexec" ke build/soong/java/aapt2.go selagi build
+# berjalan, tapi bagian yang memakainya tidak ikut terpasang di Android 17. Go menolak import yang tidak
+# dipakai, jadi build berhenti di detik-detik awal. Import itu dipasang lebih dulu di sini beserta
+# pemakaiannya; cara kerja aapt2 tidak berubah. Hanya di server yang memakai RBE (USE_RBE).
+SOONG_AAPT2="java/aapt2.go"
+SOONG_TANDA="ingres: import untuk alat RBE server"
+unpatch_soong_rbe() {
+    grep -qs "$SOONG_TANDA" "build/soong/$SOONG_AAPT2" || return 0
+    git -C build/soong checkout -q -- "$SOONG_AAPT2" 2>/dev/null || true
+}
+fix_soong_rbe() {
+    local f="build/soong/$SOONG_AAPT2"
+    [ -f "$f" ] || return 0
+    unpatch_soong_rbe
+    case "${USE_RBE:-}" in ''|0|false) return 0 ;; esac
+    if grep -q '"android/soong/remoteexec"' "$f"; then
+        grep -q 'remoteexec\.' "$f" && return 0      # LineageOS sudah memakainya sendiri
+        git -C build/soong checkout -q -- "$SOONG_AAPT2" 2>/dev/null
+    fi
+    if [ "$(grep -c '^	"android/soong/android"$' "$f")" = 1 ] && [ "$(grep -c '^func isPathValueResource' "$f")" = 1 ]; then
+        sed -i -e 's|^	"android/soong/android"$|&\n	"android/soong/remoteexec"|' \
+            -e "s|^func isPathValueResource|// $SOONG_TANDA\nvar _ = remoteexec.PoolKey\n\n&|" "$f"
+        info "Tambalan: aapt2.go disesuaikan dengan RBE server"
+    else
+        err "aapt2.go LineageOS berubah, penyesuaian RBE dilewati"
+    fi
+    return 0
+}
+
 unpatch_source() {
     if [ -n "${MIXOS_DIR:-}" ]; then mixos_unpatch; fi
+    unpatch_soong_rbe
     unpatch_status_bar_rows
     unpatch_per_app_dpi
     unpatch_bubbles
@@ -1097,6 +1128,7 @@ PY
 }
 
 patch_source() {
+    fix_soong_rbe
     fix_dv_cfg
     fix_aod_fade
     fix_per_app_refresh_rate
@@ -1374,21 +1406,26 @@ cek_gapps() {   # cek_gapps <out/target/product/ingres>
 }
 
 # Build satu varian: $1 = true (GApps) / false (vanilla), $2 = jumlah job
-# Server (RBE) menambal build/soong selagi build berjalan. Bila berkasnya terbaca setengah jadi, kompilasi
-# alat build gagal di awal dengan "... imported and not used", lalu berkasnya kembali normal sendiri.
-# Berhasil (0) = penyebabnya itu, jadi build cukup diulang. Berkas yang masih tersisa rusak dikembalikan
-# ke source resmi; tambalan server yang lain dan variabel server tidak disentuh.
-soong_setengah_jadi() {
-    local f
-    f=$(sed -nE 's#^(\[[^]]*\] *)?build/soong/([^: ]+\.go):[0-9]+:[0-9]+: "[^"]+" imported and not used.*#\2#p' "$LOG" | sort -u)
-    [ -n "$f" ] || return 1
-    sleep "${SOONG_JEDA:-20}"
-    while IFS= read -r f; do
-        git -C build/soong diff --quiet -- "$f" 2>/dev/null && continue
-        git -C build/soong diff -- "$f" >> "$HOME/soong-berubah.diff"
-        git -C build/soong checkout -q -- "$f" && info "build/soong/$f dikembalikan ke source resmi"
-    done <<<"$f"
-    return 0
+# Catat perubahan build/soong selagi build berjalan (server RBE menambalnya sementara, lalu dikembalikan).
+# Hanya membaca. Isinya ditampilkan bila alat build gagal dikompilasi.
+SOONG_CATAT="$HOME/soong-saat-build.txt"
+pantau_soong() {
+    local lama="" baru n=0
+    : > "$SOONG_CATAT"
+    while [ "$n" -lt 600 ]; do
+        baru=$(GIT_OPTIONAL_LOCKS=0 git -C build/soong diff -- java android cc 2>/dev/null)
+        if [ "$baru" != "$lama" ]; then
+            { echo "== $(date '+%T')"; [ -n "$baru" ] && echo "$baru" || echo "(kembali seperti source resmi)"; } >> "$SOONG_CATAT"
+            lama="$baru"
+        fi
+        n=$((n + 1)); sleep 0.5
+    done
+}
+tampil_soong() {
+    grep -qE 'build/soong/[^ ]+\.go:[0-9]+:[0-9]+: ' "$LOG" || return 0
+    echo "------------------------------------------------------------"
+    echo "Perubahan build/soong selama build (lengkapnya: $SOONG_CATAT):"
+    grep -E '^(==|\(|[+-])' "$SOONG_CATAT" | cut -c1-140 | tail -n 45
 }
 
 build_variant() {
@@ -1410,13 +1447,10 @@ build_variant() {
         m installclean >/dev/null 2>&1 || true
     fi
     echo "$gms" > .gms-ingres
+    pantau_soong & local pantau=$!
     m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
-    if [ "$rc" -ne 0 ] && soong_setengah_jadi; then
-        info "Alat build terbaca setengah jadi (tambalan RBE server), build diulang sekali"
-        m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
-        rc=${PIPESTATUS[0]}
-    fi
+    kill "$pantau" 2>/dev/null; wait "$pantau" 2>/dev/null
     echo "Durasi $name: $(( ($(date +%s) - vstart) / 60 )) menit"
 
     if [ "$rc" -ne 0 ]; then
@@ -1431,6 +1465,7 @@ build_variant() {
             echo "------------------------------------------------------------"
             grep -n -A30 'Traceback (most recent call last)' "$LOG" | tail -n 40
         fi
+        tampil_soong
         echo "------------------------------------------------------------"
         echo "Setelah source ditambal, lanjutkan dengan: bash $SCRIPT build"
         exit 1
