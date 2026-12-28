@@ -1402,6 +1402,9 @@ BZL
 }
 
 # ----------------------------------------------------------------- build
+# Logo ROM di terminal, bila ROM-nya punya (MIX OS)
+logo_rom() { if declare -F mixos_logo >/dev/null; then mixos_logo "$@"; fi; return 0; }
+
 do_build() {
     cd "$SRC" 2>/dev/null && [ -f build/envsetup.sh ] || { err "Source belum ada. Jalankan: bash $SCRIPT sync"; exit 1; }
     if [ -d out/target/product/ingres ]; then check_disk 20; else check_disk 160; fi
@@ -1444,7 +1447,8 @@ do_build() {
     for g in $gms_list; do
         build_variant "$g" "$jobs"
     done
-    echo "Durasi total: $(( ($(date +%s) - start) / 60 )) menit"
+    local menit=$(( ($(date +%s) - start) / 60 ))
+    echo "Durasi total: $menit menit"
     ok "BUILD BERHASIL"
     ls -lh "$HASIL_DIR"
     if [ "${GOFILE:-1}" != 0 ]; then
@@ -1452,6 +1456,7 @@ do_build() {
     else
         echo "Ambil file di folder $HASIL_DIR lewat SFTP Termius."
     fi
+    logo_rom selesai "$menit"
 }
 
 # Pastikan GApps benar-benar masuk ROM. Layanan Google Play ada di dalam APEX gmssystem.
@@ -1610,9 +1615,9 @@ do_upload() {
 
 # ------------------------------------------------------------------ main
 case "$CMD" in
-    all)   check_tools; sign_guard; do_sync; do_build ;;
+    all)   logo_rom mulai; check_tools; sign_guard; do_sync; do_build ;;
     sync)  check_tools; do_sync ;;
-    build) check_tools; sign_guard; do_build ;;
+    build) logo_rom mulai; check_tools; sign_guard; do_build ;;
     upload) do_upload ;;
     reset-ingres)
         cd "$SRC" 2>/dev/null || { err "Folder $SRC tidak ada"; exit 1; }
