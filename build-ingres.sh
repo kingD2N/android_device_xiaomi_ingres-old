@@ -707,10 +707,19 @@ fix_charge_anim() {
 # Alat RBE server menambah import "android/soong/remoteexec" ke build/soong/java/aapt2.go selagi build
 # berjalan, tapi bagian yang memakainya tidak ikut terpasang di Android 17. Go menolak import yang tidak
 # dipakai, jadi build berhenti di detik-detik awal. Import itu dipasang lebih dulu di sini beserta
-# pemakaiannya; cara kerja aapt2 tidak berubah. Hanya di server yang memakai RBE (USE_RBE).
+# pemakaiannya; cara kerja aapt2 tidak berubah.
+# Aturan Kotlin-nya (java/kotlin.go) memakai "$(perintah)", padahal di ninja harus "$$(perintah)":
+# soong_build panic "invalid character after '$'". Pembaca aturan (build/blueprint) dibuat menerima
+# keduanya. RBE khusus Kotlin belum terbukti jalan, jadi dimatikan lewat sakelar milik tambalan server
+# itu sendiri (RBE_KOTLINC=false; RBE_KOTLINC=true = nyalakan). Variabel server yang ada tidak diubah.
+# Semua ini hanya di server yang memakai RBE (USE_RBE).
 SOONG_AAPT2="java/aapt2.go"
 SOONG_TANDA="ingres: import untuk alat RBE server"
+SOONG_NINJA_GO="ninja_strings.go"
 unpatch_soong_rbe() {
+    if grep -qs "ingresShellSubst" "build/blueprint/$SOONG_NINJA_GO"; then
+        git -C build/blueprint checkout -q -- "$SOONG_NINJA_GO" 2>/dev/null || true
+    fi
     grep -qs "$SOONG_TANDA" "build/soong/$SOONG_AAPT2" || return 0
     git -C build/soong checkout -q -- "$SOONG_AAPT2" 2>/dev/null || true
 }
@@ -719,6 +728,37 @@ fix_soong_rbe() {
     [ -f "$f" ] || return 0
     unpatch_soong_rbe
     case "${USE_RBE:-}" in ''|0|false) return 0 ;; esac
+    export RBE_KOTLINC="${RBE_KOTLINC:-false}"
+    if python3 - "build/blueprint/$SOONG_NINJA_GO" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+a = "func parseNinjaOrSimpleString(scope scope, str string) (*ninjaString, string, error) {\n"
+if t.count(a) != 1 or '"strings"' not in t:
+    sys.exit("ninja_strings.go tidak cocok")
+open(p, "w").write(t.replace(a, """// ingres: "$(perintah)" dari alat RBE server dibaca sebagai "$$(perintah)", penulisan yang benar di ninja.
+func ingresShellSubst(str string) string {
+	if !strings.Contains(str, "$(") {
+		return str
+	}
+	var b strings.Builder
+	for i := 0; i < len(str); i++ {
+		b.WriteByte(str[i])
+		if str[i] == '$' && i+1 < len(str) && (str[i+1] == '$' || str[i+1] == '(') {
+			if str[i+1] == '(' {
+				b.WriteByte('$')
+			}
+			i++
+			b.WriteByte(str[i])
+		}
+	}
+	return b.String()
+}
+
+""" + a + "\tstr = ingresShellSubst(str)\n"))
+PY
+    then info "Tambalan: aturan Kotlin dari RBE server bisa dibaca (RBE_KOTLINC=$RBE_KOTLINC)"
+    else err "build/blueprint berubah, penyesuaian aturan Kotlin dilewati"; fi
     if grep -q '"android/soong/remoteexec"' "$f"; then
         grep -q 'remoteexec\.' "$f" && return 0      # LineageOS sudah memakainya sendiri
         git -C build/soong checkout -q -- "$SOONG_AAPT2" 2>/dev/null
