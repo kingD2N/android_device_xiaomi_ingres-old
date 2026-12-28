@@ -29,6 +29,9 @@
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
 #   GBOARD_STOCK=1    Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
 #   GLASS_FX=0         MIX OS: tanpa kaca, blur, aplikasi transparan, dan animasi layar mati/hidup
+#   CERAH_LONCAT=1     tanpa tambalan kecerahan otomatis yang loncat
+#   CERAH_GOOGLE=1     Google boleh mengganti kurva kecerahan otomatis
+#   GETAR_ASLI=1       getar slider volume bawaan LineageOS
 #   MIXOS_SETELAN=0    MIX OS: halaman utama Setelan bawaan LineageOS
 #   MIXOS_TWRP=0       MIX OS: recovery LineageOS, bukan TWRP
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
@@ -212,7 +215,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="MIXOS_DIR='${MIXOS_DIR:-}' MIXOS_VERSION='${MIXOS_VERSION:-}' MIXOS_ORG='${MIXOS_ORG:-}' MIXOS_TWRP='${MIXOS_TWRP:-1}' MIXOS_SETELAN='${MIXOS_SETELAN:-1}' SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' MAINTAINER='${MAINTAINER:-kingD2N}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' SB_ROWS='${SB_ROWS:-1}' APP_DPI='${APP_DPI:-1}' BUBBLES='${BUBBLES:-1}' CHARGE_ANIM='${CHARGE_ANIM:-1}' GLASS_FX='${GLASS_FX:-1}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="MIXOS_DIR='${MIXOS_DIR:-}' MIXOS_VERSION='${MIXOS_VERSION:-}' MIXOS_ORG='${MIXOS_ORG:-}' MIXOS_TWRP='${MIXOS_TWRP:-1}' MIXOS_SETELAN='${MIXOS_SETELAN:-1}' SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' MAINTAINER='${MAINTAINER:-kingD2N}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' SB_ROWS='${SB_ROWS:-1}' APP_DPI='${APP_DPI:-1}' BUBBLES='${BUBBLES:-1}' CHARGE_ANIM='${CHARGE_ANIM:-1}' GLASS_FX='${GLASS_FX:-1}' CERAH_LONCAT='${CERAH_LONCAT:-0}' CERAH_GOOGLE='${CERAH_GOOGLE:-0}' GETAR_ASLI='${GETAR_ASLI:-0}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -802,6 +805,9 @@ unpatch_source() {
     unpatch_per_app_dpi
     unpatch_bubbles
     unpatch_charge_anim
+    unpatch_auto_brightness
+    unpatch_brightness_curve
+    unpatch_slider_haptics
     unpatch_dax
     unpatch_remote_buttons
     unpatch_spatial_audio
@@ -1189,6 +1195,137 @@ PY
     return 0
 }
 
+# ---------- Kecerahan otomatis tidak loncat ----------
+# Sesudah slider kecerahan disentuh di mode otomatis, penyesuaian sementaranya bisa tertinggal bila
+# nilainya sama dengan setelan. Selama tertinggal, sistem menganggap slider masih dipegang dan semua
+# perubahan kecerahan otomatis langsung loncat tanpa animasi sampai reboot. Sama dengan tambalan RROS
+# yang sudah berfungsi di HP (12/2026). CERAH_LONCAT=1 = tanpa tambalan ini (perilaku asli).
+FW_BRIGHTADJ_PATCH="$SRC/device/xiaomi/ingres/patches/frameworks_base/0009-auto-brightness-temporary-adjustment-not-stuck.patch"
+BRIGHTADJ_FILE="services/core/java/com/android/server/display/brightness/strategy/AutomaticBrightnessStrategy.java"
+unpatch_auto_brightness() {
+    grep -qs 'ingres: penyesuaian sementara' "frameworks/base/$BRIGHTADJ_FILE" || return 0
+    git -C frameworks/base checkout -q -- "$BRIGHTADJ_FILE" 2>/dev/null || true
+}
+fix_auto_brightness() {
+    unpatch_auto_brightness
+    [ "${CERAH_LONCAT:-0}" = 1 ] && return 0
+    apply_tree_patch frameworks/base "$FW_BRIGHTADJ_PATCH" "$BRIGHTADJ_FILE" \
+        "kecerahan otomatis berubah halus, tidak loncat setelah slider disentuh"
+}
+
+# ---------- Kurva kecerahan otomatis tidak ditimpa aplikasi Google ----------
+# Kecerahan Adaptif Google belajar dari geseran slider lalu mengganti kurva kecerahan ROM. Di ingres
+# kurva belajarnya jadi datar (gelap 16 nit, ruangan 61 nit; bawaan ROM 3,9 dan 83 nit), jadi
+# kecerahan otomatis terasa tidak berfungsi (26/12/2026, terbukti normal lagi setelah kurva
+# dikembalikan). Kini kurva dari aplikasi diabaikan, juga yang sudah telanjur tersimpan di /data.
+# Slider tetap berfungsi seperti biasa. CERAH_GOOGLE=1 = tanpa tambalan ini (perilaku asli).
+CURVE_FILE="services/core/java/com/android/server/display/DisplayManagerService.java"
+CURVE_MARK="ingres: kurva kecerahan ROM"
+
+unpatch_brightness_curve() {
+    grep -qs "$CURVE_MARK" "frameworks/base/$CURVE_FILE" || return 0
+    git -C frameworks/base checkout -q -- "$CURVE_FILE" 2>/dev/null || true
+}
+
+fix_brightness_curve() {
+    local f="frameworks/base/$CURVE_FILE"
+    [ -f "$f" ] || return 0
+    unpatch_brightness_curve
+    [ "${CERAH_GOOGLE:-0}" = 1 ] && return 0
+    if python3 - "$f" "$CURVE_MARK" <<'PY'
+import re, sys
+f, mark = sys.argv[1:3]
+s = open(f, encoding="utf-8").read()
+# 1. Kurva baru dari aplikasi tidak dipasang. Kurva null (kembali ke bawaan) tetap diterima.
+s, a = re.subn(r"(private void setBrightnessConfigurationForDisplayInternal\([^)]*\) \{\n"
+               r" +validateBrightnessConfiguration\(c\);\n)",
+               lambda m: m[1] + "        if (c != null) return; // " + mark + "\n", s)
+# 2. Kurva lama yang tersimpan di /data tidak dipakai lagi saat menyala.
+s, b = re.subn(r"(private BrightnessConfiguration getBrightnessConfigForDisplayWithPdsFallbackLocked\("
+               r"[^)]*\) \{\n(?:(?!\n    \}\n).)*?)        return config;\n(    \}\n)",
+               lambda m: m[1] + "        return null; // " + mark + "\n" + m[2], s, flags=re.S)
+if (a, b) != (1, 1):
+    sys.exit(1)
+open(f, "w", encoding="utf-8").write(s)
+PY
+    then
+        info "Tambalan: kurva kecerahan otomatis memakai bawaan ROM, tidak ditimpa Google"
+    else
+        err "DisplayManagerService berubah, tambalan kurva kecerahan dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
+# Getar slider (volume, panel volume, slider kecerahan View) dibuat lembut. HAL getar POCO F4 GT
+# tidak punya primitive (durasi LOW_TICK 0 ms), sehingga SliderHapticFeedbackProvider memutar
+# tekstur hampir tiap frame (terasa "brrr" cepat saat volume digeser, dan getar beruntun seperti
+# itu bisa membuat driver getar macet). Di HAL tanpa primitive: satu getar tekstur halus tiap 10%
+# gerakan, minimal 60 ms, sama dengan slider kecerahan QS. HP dengan primitive tidak berubah.
+# GETAR_ASLI=1 = tanpa tambalan ini.
+SLIDER_HAPTICS=frameworks/base/packages/SystemUI/src/com/android/systemui/haptics/slider/SliderHapticFeedbackProvider.kt
+unpatch_slider_haptics() {
+    git -C frameworks/base checkout -q -- "${SLIDER_HAPTICS#frameworks/base/}" 2>/dev/null || true
+}
+fix_slider_haptics() {
+    [ -f "$SLIDER_HAPTICS" ] || return 0   # source belum disinkron
+    unpatch_slider_haptics
+    [ "${GETAR_ASLI:-0}" = 1 ] && return 0
+    if python3 - "$SLIDER_HAPTICS" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+TICK = """        if (lowTickDurationMs <= 0) {
+            // ingres: HAL tanpa primitive, satu getar tekstur halus (sama dengan slider kecerahan)
+            vibratorHelper.vibrate(INGRES_TEXTURE_TICK, VIBRATION_ATTRIBUTES_PIPELINING)
+            return
+        }
+"""
+for fn in ("performContinuousSliderDragVibration", "performDiscreteSliderDragVibration"):
+    head = "    private fun %s(scale: Float) {\n" % fn
+    if s.count(head) != 1: sys.exit(fn + " tidak cocok")
+    s = s.replace(head, head + TICK)
+lun_old = "        if (deltaProgress < config.deltaProgressForDragThreshold) return\n"
+rr_old = "        return if (isComingFromBookend) {\n"
+if s.count(lun_old) == 1 and "val elapsedSinceLastDrag = currentTime - dragTextureLastTime\n" in s:
+    s = s.replace(lun_old, lun_old + """        // ingres: HAL tanpa primitive (LOW_TICK 0 ms): tiap 10% gerakan, minimal 60 ms
+        if (lowTickDurationMs <= 0 &&
+            (elapsedSinceLastDrag < INGRES_FALLBACK_MIN_MS ||
+                (config.sliderStepSize == 0f && deltaProgress < INGRES_FALLBACK_STEP))
+        ) return
+""")
+elif s.count(rr_old) == 1 and "val isComingFromBookend =" in s:
+    s = s.replace(rr_old, """        // ingres: HAL tanpa primitive (LOW_TICK 0 ms): tiap 10% gerakan, minimal 60 ms
+        if (lowTickDurationMs <= 0 && !isComingFromBookend &&
+            (currentTime - dragTextureLastTime < INGRES_FALLBACK_MIN_MS ||
+                (config.sliderStepSize == 0f &&
+                    abs(normalizedSliderProgress - dragTextureLastProgress) < INGRES_FALLBACK_STEP))
+        ) return false
+""" + rr_old)
+else:
+    sys.exit("pemeriksa tekstur slider tidak cocok")
+if "private val lowTickDurationMs" not in s or "import android.os.VibrationEffect\n" not in s:
+    sys.exit("lowTickDurationMs/VibrationEffect tidak ada")
+s = s.rstrip("\n") + """
+
+// ingres: HAL getar POCO F4 GT tidak punya primitive (durasi LOW_TICK 0 ms), jadi tanpa jeda waktu
+// tekstur slider diputar hampir tiap frame. Di HAL seperti itu: satu getar tekstur halus tiap 10%
+// gerakan dan minimal 60 ms, sama dengan slider kecerahan QS.
+private const val INGRES_FALLBACK_STEP = 0.1f
+private const val INGRES_FALLBACK_MIN_MS = 60L
+private val INGRES_TEXTURE_TICK: VibrationEffect =
+    VibrationEffect.createPredefined(VibrationEffect.EFFECT_TEXTURE_TICK)
+"""
+open(p, "w").write(s)
+PY
+    then
+        info "Tambalan: getar slider volume lembut seperti slider kecerahan"
+    else
+        unpatch_slider_haptics
+        err "Getar slider: source SystemUI berubah, tambalan dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 patch_source() {
     fix_soong_rbe
     fix_zip_bot
@@ -1211,6 +1348,9 @@ patch_source() {
     fix_per_app_dpi
     fix_bubbles
     fix_charge_anim
+    fix_auto_brightness
+    fix_brightness_curve
+    fix_slider_haptics
     if [ -n "${MIXOS_DIR:-}" ]; then mixos_patch; fi
 }
 
