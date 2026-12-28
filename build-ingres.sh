@@ -1374,6 +1374,23 @@ cek_gapps() {   # cek_gapps <out/target/product/ingres>
 }
 
 # Build satu varian: $1 = true (GApps) / false (vanilla), $2 = jumlah job
+# Server (RBE) menambal build/soong selagi build berjalan. Bila berkasnya terbaca setengah jadi, kompilasi
+# alat build gagal di awal dengan "... imported and not used", lalu berkasnya kembali normal sendiri.
+# Berhasil (0) = penyebabnya itu, jadi build cukup diulang. Berkas yang masih tersisa rusak dikembalikan
+# ke source resmi; tambalan server yang lain dan variabel server tidak disentuh.
+soong_setengah_jadi() {
+    local f
+    f=$(sed -nE 's#^(\[[^]]*\] *)?build/soong/([^: ]+\.go):[0-9]+:[0-9]+: "[^"]+" imported and not used.*#\2#p' "$LOG" | sort -u)
+    [ -n "$f" ] || return 1
+    sleep "${SOONG_JEDA:-20}"
+    while IFS= read -r f; do
+        git -C build/soong diff --quiet -- "$f" 2>/dev/null && continue
+        git -C build/soong diff -- "$f" >> "$HOME/soong-berubah.diff"
+        git -C build/soong checkout -q -- "$f" && info "build/soong/$f dikembalikan ke source resmi"
+    done <<<"$f"
+    return 0
+}
+
 build_variant() {
     local gms="$1" jobs="$2" rc vstart name
     vstart=$(date +%s)
@@ -1395,6 +1412,11 @@ build_variant() {
     echo "$gms" > .gms-ingres
     m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
+    if [ "$rc" -ne 0 ] && soong_setengah_jadi; then
+        info "Alat build terbaca setengah jadi (tambalan RBE server), build diulang sekali"
+        m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
+        rc=${PIPESTATUS[0]}
+    fi
     echo "Durasi $name: $(( ($(date +%s) - vstart) / 60 )) menit"
 
     if [ "$rc" -ne 0 ]; then
