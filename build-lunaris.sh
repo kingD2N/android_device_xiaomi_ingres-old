@@ -24,6 +24,7 @@
 #   DV_TMAX=800        batas terang Dolby Vision (nit) layar F4 GT (0 = setelan asli Sony)
 #   AOD_FADE_MS=500    lama AOD memudar sebelum layar mati, ms (0 = tanpa, perilaku asli)
 #   CERAH_GOOGLE=1     kurva kecerahan otomatis boleh diganti Kecerahan Adaptif Google (default: kurva ROM)
+#   GLASS_FX=0         tanpa kaca & blur sistem Ingres Parts (default: terpasang, mati sampai dinyalakan)
 #   SIGN=0             kunci bawaan ROM (default: tanda tangan kingD2N = kunci LineageOS, ~/.ingres-keys)
 #   SIGN_NEW=1         sengaja kunci tanda tangan baru (penjaga kunci; pengguna wajib clean flash)
 #   GBOARD_STOCK=1    Gboard bawaan GApps (default: Gboard ingres = Gboard Patches + setelan bawaan)
@@ -529,6 +530,34 @@ fix_bubbles() {
     return 0
 }
 
+# ---------- Kaca & blur sistem (Ingres Parts) ----------
+# Dialog dan pop-up berkaca, aplikasi mode gelap transparan, dan animasi layar hidup (Ingres Parts >
+# Layar & sentuhan > Kaca & blur sistem, dan Animasi layar mati). Semuanya mati sampai dinyalakan.
+# Dipasang paling akhir dan dilepas paling awal, karena menyentuh berkas yang sama dengan tambalan lain.
+# GLASS_FX=0 = bangun tanpa tambalan ini.
+GLASS_PATCH="packages/apps/IngresParts/glass/patch.py"
+GLASS_FW="frameworks/base"
+
+unpatch_glass_fx() {
+    [ -f "$GLASS_PATCH" ] && [ -d "$GLASS_FW" ] || return 0
+    python3 "$GLASS_PATCH" lepas "$GLASS_FW" >/dev/null 2>&1 || true
+}
+
+fix_glass_fx() {
+    [ -f "$GLASS_PATCH" ] && [ -d "$GLASS_FW" ] || return 0
+    if [ "${GLASS_FX:-1}" = 0 ]; then
+        unpatch_glass_fx
+        return 0
+    fi
+    if python3 "$GLASS_PATCH" pasang "$GLASS_FW"; then
+        info "Tambalan: kaca & blur sistem, animasi layar hidup (atur di Ingres Parts, GLASS_FX=0 = tanpa)"
+    else
+        unpatch_glass_fx
+        err "frameworks/base Lunaris berubah, tambalan kaca & blur dilewati (ROM tetap bisa di-build)"
+    fi
+    return 0
+}
+
 # ---------- Telepon menjeda musik walau multi audio menyala ----------
 # Dengan "multi audio" menyala, requestAudioFocus Lunaris langsung menjawab "diberikan" tanpa mencatat
 # apa pun. Akibatnya saat ada telepon tidak ada aplikasi yang diberi tahu untuk berhenti: musik terus
@@ -756,6 +785,7 @@ PY
 }
 
 unpatch_source() {
+    unpatch_glass_fx
     unpatch_dax
     unpatch_spatial_audio
     unpatch_spatializer_engine
@@ -1866,6 +1896,7 @@ patch_source() {
     fix_dolby_spatial_switch
     fix_dolby_a17_sepolicy
     fix_jamesdsp
+    fix_glass_fx
 }
 
 # ------------------------------------------------------------------ sync
