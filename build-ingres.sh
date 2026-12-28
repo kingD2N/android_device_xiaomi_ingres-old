@@ -1422,7 +1422,8 @@ pantau_soong() {
     done
 }
 tampil_soong() {
-    grep -qE 'build/soong/[^ ]+\.go:[0-9]+:[0-9]+: ' "$LOG" || return 0
+    grep -qE 'build/soong/[^ ]+\.go:[0-9]+:[0-9]+: |^panic: |generating ninja file at out/soong' "$LOG" || return 0
+    [ -s "$SOONG_CATAT" ] || return 0
     echo "------------------------------------------------------------"
     echo "Perubahan build/soong selama build (lengkapnya: $SOONG_CATAT):"
     grep -E '^(==|\(|[+-])' "$SOONG_CATAT" | cut -c1-140 | tail -n 45
