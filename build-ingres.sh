@@ -1730,12 +1730,15 @@ build_variant() {
 gofile_put() {   # $1=file $2=folderId(opsional) $3=token(opsional) -> JSON
     # upload.gofile.io sering menjawab "Error selecting upload server"; kalau begitu
     # langsung ke server regional GoFile (Singapura, Hong Kong, Paris, Phoenix).
-    local args=(-sS --retry 3 --retry-delay 10 --connect-timeout 30 -F "file=@$1") h resp=""
+    # Server yang berhasil diingat dan dicoba lebih dulu, jadi server mati hanya ditunggu sekali.
+    local args=(-sS --retry 1 --retry-delay 5 --connect-timeout 10 -F "file=@$1") h resp=""
+    local ingat="${TMPDIR:-/tmp}/gofile-server-$(id -u)" dulu=""
+    dulu=$(grep -xE 'upload(-[a-z]+-[a-z]+)?' "$ingat" 2>/dev/null)
     [ -n "$2" ] && args+=(-F "folderId=$2")
     [ -n "$3" ] && args+=(-H "Authorization: Bearer $3")
-    for h in upload upload-ap-sgp upload-ap-hkg upload-eu-par upload-na-phx; do
+    for h in $dulu upload upload-ap-sgp upload-ap-hkg upload-eu-par upload-na-phx; do
         resp=$(curl "${args[@]}" "https://$h.gofile.io/uploadfile" 2>&1)
-        case "$resp" in *'"status":"ok"'*) break ;; esac
+        case "$resp" in *'"status":"ok"'*) echo "$h" > "$ingat"; break ;; esac
         echo "   GoFile $h gagal: $(printf '%s' "$resp" | tr '\n' ' ' | head -c 160) - coba server lain" >&2
         sleep 5
     done
