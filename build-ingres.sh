@@ -1558,8 +1558,11 @@ label_bot() {
     u=$(git -C "$d" config remote.origin.url 2>/dev/null)
     case "$1" in
         pasang)
-            [ "${u%.git}" = "$ROM_MANIFEST" ] || [ "$u" = "$ROM_LABEL" ] || return 0
-            git -C "$d" config remote.origin.url "$ROM_LABEL" || return 0
+            if [ "${u%.git}" != "$ROM_MANIFEST" ] && [ "$u" != "$ROM_LABEL" ]; then
+                err "Bot server: nama $ROM_NAME tidak dipasang, alamat manifest lain: $u (build tetap lanjut)"; return 0
+            fi
+            git -C "$d" config remote.origin.url "$ROM_LABEL" && [ "$(git -C "$d" config remote.origin.url)" = "$ROM_LABEL" ] \
+                || { err "Bot server: alamat manifest tidak bisa diganti, bot akan menulis nama ROM dasarnya (build tetap lanjut)"; return 0; }
             trap 'label_bot lepas' EXIT
             info "Bot server: nama ROM selama build = $ROM_NAME ($ROM_LABEL)" ;;
         lepas) [ "$u" != "$ROM_LABEL" ] || git -C "$d" config remote.origin.url "$ROM_MANIFEST" ;;
