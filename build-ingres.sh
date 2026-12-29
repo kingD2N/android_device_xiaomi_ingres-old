@@ -33,7 +33,9 @@
 #   CERAH_GOOGLE=1     Google boleh mengganti kurva kecerahan otomatis
 #   GETAR_ASLI=1       getar slider volume bawaan LineageOS
 #   MIXOS_SETELAN=0    MIX OS: halaman utama Setelan bawaan LineageOS
+#   MIXOS_LAUNCHER=0   MIX OS: launcher bawaan LineageOS
 #   MIXOS_TWRP=0       MIX OS: recovery LineageOS, bukan TWRP
+#   TELEGRAM=0         MIX OS: jangan kirim hasil build ke Telegram
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
@@ -215,7 +217,7 @@ if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "$CMD" != "clean" ] && [ "$CMD" 
         err "Sesi '$SESSION' sudah ada (satu build per akun). Masuk dengan: byobu attach -t $SESSION"
         exit 1
     fi
-    envs="MIXOS_DIR='${MIXOS_DIR:-}' MIXOS_VERSION='${MIXOS_VERSION:-}' MIXOS_ORG='${MIXOS_ORG:-}' MIXOS_TWRP='${MIXOS_TWRP:-1}' MIXOS_SETELAN='${MIXOS_SETELAN:-1}' SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' MAINTAINER='${MAINTAINER:-kingD2N}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' SB_ROWS='${SB_ROWS:-1}' APP_DPI='${APP_DPI:-1}' BUBBLES='${BUBBLES:-1}' CHARGE_ANIM='${CHARGE_ANIM:-1}' GLASS_FX='${GLASS_FX:-1}' CERAH_LONCAT='${CERAH_LONCAT:-0}' CERAH_GOOGLE='${CERAH_GOOGLE:-0}' GETAR_ASLI='${GETAR_ASLI:-0}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
+    envs="MIXOS_DIR='${MIXOS_DIR:-}' MIXOS_VERSION='${MIXOS_VERSION:-}' MIXOS_ORG='${MIXOS_ORG:-}' MIXOS_TWRP='${MIXOS_TWRP:-1}' MIXOS_SETELAN='${MIXOS_SETELAN:-1}' MIXOS_LAUNCHER='${MIXOS_LAUNCHER:-1}' TELEGRAM='${TELEGRAM:-1}' SRC='$SRC' VARIANT='$VARIANT' DAX_STOCK='${DAX_STOCK:-0}' GBOARD_STOCK='${GBOARD_STOCK:-0}' GOOGLE_INSTALLER='${GOOGLE_INSTALLER:-0}' GOOGLE_SETUP='${GOOGLE_SETUP:-0}' MAINTAINER='${MAINTAINER:-kingD2N}' SIGN='${SIGN:-1}' SIGN_NEW='${SIGN_NEW:-0}' KEYS_DIR='${KEYS_DIR:-}' GAPPS='${GAPPS:-1}' DECRYPT='${DECRYPT:-1}' AOD_FADE_MS='${AOD_FADE_MS:-500}' DV_TMAX='${DV_TMAX:-800}' SB_ROWS='${SB_ROWS:-1}' APP_DPI='${APP_DPI:-1}' BUBBLES='${BUBBLES:-1}' CHARGE_ANIM='${CHARGE_ANIM:-1}' GLASS_FX='${GLASS_FX:-1}' CERAH_LONCAT='${CERAH_LONCAT:-0}' CERAH_GOOGLE='${CERAH_GOOGLE:-0}' GETAR_ASLI='${GETAR_ASLI:-0}' GOFILE='${GOFILE:-1}' GOFILE_TOKEN='${GOFILE_TOKEN:-}' JOBS='${JOBS:-}'"
     byobu new-session -d -s "$SESSION" "$envs bash '$SCRIPT' $CMD; echo; echo 'Selesai. Tekan Enter untuk menutup.'; read"
     ok "Build berjalan di sesi byobu '$SESSION' (aman kalau Termius ditutup)."
     echo "   Lihat layar build : byobu attach -t $SESSION   (keluar lagi: F6)"
@@ -1618,6 +1620,7 @@ do_build() {
     else
         echo "Ambil file di folder $HASIL_DIR lewat SFTP Termius."
     fi
+    if declare -F mixos_telegram >/dev/null; then mixos_telegram kirim "$menit" || true; fi
     logo_rom selesai "$menit"
 }
 
@@ -1679,6 +1682,11 @@ build_variant() {
     pantau_soong & local pantau=$!
     m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
+    # MIX OS: bagian tambahan yang gagal dibuild dilepas, lalu build dilanjutkan dari titik terakhir
+    while [ "$rc" -ne 0 ] && declare -F mixos_cadangan >/dev/null && mixos_cadangan "$LOG"; do
+        m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
+        rc=${PIPESTATUS[0]}
+    done
     kill "$pantau" 2>/dev/null; wait "$pantau" 2>/dev/null
     echo "Durasi $name: $(( ($(date +%s) - vstart) / 60 )) menit"
 
