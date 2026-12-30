@@ -38,6 +38,7 @@
 #   MIXOS_TWRP=0       MIX OS: recovery LineageOS, bukan TWRP
 #   TELEGRAM=0         MIX OS: jangan kirim hasil build ke Telegram
 #   DAX_STOCK=1       tuning Dolby Atmos bawaan (default: tuning speaker POCO F4 GT)
+#   CEK_BLOB=0         tanpa cek keutuhan berkas vendor (kamera, sensor, audio) dan aplikasi hasil build
 #   GOFILE=0           jangan upload hasil ke GoFile (default: upload otomatis)
 #   GOFILE_TOKEN=xxx   token akun GoFile (opsional)
 
@@ -1640,6 +1641,33 @@ cek_gapps() {   # cek_gapps <out/target/product/ingres>
     return 0
 }
 
+# Berkas yang isinya rusak (disk/RAM server) tidak menggagalkan build, tapi di HP layanan atau aplikasinya
+# crash (30/12/2026: satu berkas data sensor rusak, semua kamera mati), dan build berikutnya memakai lagi
+# berkas rusak dari out/. Yang rusak dipulihkan dari git atau dibuang supaya dibuat ulang.
+CEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius"
+jalankan_cek() {   # jalankan_cek <berkas .py> <mode> -> kode keluar alatnya; 0 juga bila dilewati
+    local t rc
+    t=$(mktemp) || return 0
+    if curl -fsSL "$CEK_URL/$1?$(date +%s)" -o "$t"; then python3 "$t" "$2" "$SRC"; rc=$?
+    else echo "Pemeriksa $1 tidak bisa diunduh, dilewati."; rc=0; fi
+    rm -f "$t"
+    return "$rc"
+}
+cek_sumber_vendor() {   # sebelum build
+    [ "${CEK_BLOB:-1}" != 0 ] || return 0
+    info "Cek keutuhan berkas vendor di source"
+    jalankan_cek cek-blob.py sumber
+    [ $? -ne 4 ] || err "Ada berkas vendor yang rusak dan tidak bisa dipulihkan. Sync ulang repo di atas, lalu build lagi. Kirim screenshot ini"
+    return 0
+}
+buang_rusak() {   # sesudah build. 0 = ada yang dibuang, perlu build lagi
+    [ "${CEK_BLOB:-1}" != 0 ] || return 1
+    local ada=1
+    jalankan_cek cek-blob.py bersih; [ $? -ne 3 ] || ada=0
+    jalankan_cek cek-dex.py bersih; [ $? -ne 3 ] || ada=0
+    return "$ada"
+}
+
 # Build satu varian: $1 = true (GApps) / false (vanilla), $2 = jumlah job
 # Catat perubahan build/soong selagi build berjalan (server RBE menambalnya sementara, lalu dikembalikan).
 # Hanya membaca. Isinya ditampilkan bila alat build gagal dikompilasi.
@@ -1683,6 +1711,7 @@ build_variant() {
         m installclean >/dev/null 2>&1 || true
     fi
     echo "$gms" > .gms-ingres
+    cek_sumber_vendor
     pantau_soong & local pantau=$!
     m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
     rc=${PIPESTATUS[0]}
@@ -1691,6 +1720,17 @@ build_variant() {
         m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
         rc=${PIPESTATUS[0]}
     done
+    if [ "$rc" -eq 0 ]; then
+        info "Cek keutuhan berkas vendor dan aplikasi hasil build"
+        if buang_rusak; then
+            err "Ada berkas yang rusak saat build. Sudah dibuang, build dilanjutkan sekali lagi (sebentar)"
+            m bacon ${jobs:+-j"$jobs"} 2>&1 | tee "$LOG"
+            rc=${PIPESTATUS[0]}
+            if [ "$rc" -eq 0 ] && buang_rusak; then
+                err "Berkas di atas MASIH rusak setelah dibuat ulang. JANGAN flash ROM ini, kirim screenshot ini (disk atau RAM server perlu dicek)"
+            fi
+        fi
+    fi
     kill "$pantau" 2>/dev/null; wait "$pantau" 2>/dev/null
     echo "Durasi $name: $(( ($(date +%s) - vstart) / 60 )) menit"
 
