@@ -983,9 +983,16 @@ fix_gboard() {
     mkdir -p "$GBOARD_CACHE"
     if ! sha=$(curl -fsSL --retry 2 "$GBOARD_URL.sha256" 2>/dev/null | awk '{print $1}') \
             || ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
-        err "Gboard ingres: rilis gboard-ingres tidak bisa dibaca, pakai Gboard bawaan GApps"
-        unpatch_gboard
-        return 0
+        # GitHub kadang menolak server (403). Salinan dari build sebelumnya sudah dicocokkan sha256-nya
+        # saat diunduh (nama akhirnya baru dipakai setelah cocok), jadi aman dipakai lagi.
+        if [ -s "$GBOARD_CACHE/Gboard-ingres.apk" ] && unzip -tqq "$GBOARD_CACHE/Gboard-ingres.apk" >/dev/null 2>&1; then
+            info "Gboard ingres: GitHub tidak bisa dibaca, pakai salinan yang tersimpan di server"
+            sha=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk" | awk '{print $1}')
+        else
+            err "Gboard ingres: rilis gboard-ingres tidak bisa dibaca, pakai Gboard bawaan GApps"
+            unpatch_gboard
+            return 0
+        fi
     fi
     got=$(sha256sum "$GBOARD_CACHE/Gboard-ingres.apk" 2>/dev/null | awk '{print $1}')
     if [ "$got" != "$sha" ]; then
