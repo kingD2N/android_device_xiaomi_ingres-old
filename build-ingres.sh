@@ -1760,7 +1760,8 @@ build_variant() {
     fi
 
     local p="out/target/product/ingres" zip out
-    zip=$(ls -t "$p"/lineage-24.0-*-ingres.zip 2>/dev/null | newest_zip)
+    # MIX OS menamai zipnya sendiri (MIXOS-<versi>-<tanggal>-ingres-GApps.zip); yang dipakai selalu yang terbaru
+    zip=$(ls -t "$p"/lineage-24.0-*-ingres.zip ${MIXOS_DIR:+"$p"/MIXOS-*-ingres*.zip} 2>/dev/null | newest_zip)
     [ -n "$zip" ] || { err "Build selesai tapi zip tidak ditemukan"; exit 1; }
     out="$(basename "$zip")"
     [ -n "${MIXOS_DIR:-}" ] && out="$(mixos_zip "$out")"
