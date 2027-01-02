@@ -1653,10 +1653,10 @@ cek_gapps() {   # cek_gapps <out/target/product/ingres>
 # crash (30/12/2026: satu berkas data sensor rusak, semua kamera mati), dan build berikutnya memakai lagi
 # berkas rusak dari out/. Yang rusak dipulihkan dari git atau dibuang supaya dibuat ulang.
 CEK_URL="https://raw.githubusercontent.com/kingD2N/Device_ingres_aospa/main/termius"
-jalankan_cek() {   # jalankan_cek <berkas .py> <mode> -> kode keluar alatnya; 0 juga bila dilewati
+jalankan_cek() {   # jalankan_cek <berkas .py> <mode> [zip] -> kode keluar alatnya; 0 juga bila dilewati
     local t rc
     t=$(mktemp) || return 0
-    if curl -fsSL "$CEK_URL/$1?$(date +%s)" -o "$t"; then python3 "$t" "$2" "$SRC"; rc=$?
+    if curl -fsSL "$CEK_URL/$1?$(date +%s)" -o "$t"; then python3 "$t" "$2" "$SRC" ${3:+"$3"}; rc=$?
     else echo "Pemeriksa $1 tidak bisa diunduh, dilewati."; rc=0; fi
     rm -f "$t"
     return "$rc"
@@ -1674,6 +1674,28 @@ buang_rusak() {   # sesudah build. 0 = ada yang dibuang, perlu build lagi
     jalankan_cek cek-blob.py bersih; [ $? -ne 3 ] || ada=0
     jalankan_cek cek-dex.py bersih; [ $? -ne 3 ] || ada=0
     return "$ada"
+}
+
+# Salin zip ROM ke folder hasil, lalu periksa salinannya: itulah yang diunggah dan di-flash (2/1/2027: berkas kamera di
+# HP rusak padahal hasil build sudah diperiksa). Rusak saat disalin = disalin ulang; zip aslinya rusak = dikemas ulang.
+salin_zip() {   # salin_zip <zip di out/> <nama di folder hasil>
+    local zip="$1" tujuan="$HASIL_DIR/$2" p="out/target/product/ingres"
+    cp "$zip" "$tujuan" || return 1
+    [ "${CEK_BLOB:-1}" != 0 ] || return 0
+    info "Cek keutuhan zip ROM (beberapa menit)"
+    jalankan_cek cek-blob.py zip "$tujuan"; [ $? -eq 3 ] || return 0
+    err "Zip yang akan di-flash rusak. Disalin ulang dari hasil build"
+    cp "$zip" "$tujuan"
+    jalankan_cek cek-blob.py zip "$tujuan"; [ $? -eq 3 ] || return 0
+    err "Zip aslinya juga rusak. Dikemas ulang"
+    rm -f "$zip"; rm -rf "${p:?}/obj/PACKAGING/target_files_intermediates"
+    if m bacon ${JOBS:+-j"$JOBS"} 2>&1 | tee -a "$LOG" && [ -f "$zip" ]; then
+        cp "$zip" "$tujuan"
+        jalankan_cek cek-blob.py zip "$tujuan"; [ $? -eq 3 ] || return 0
+    fi
+    mv -f "$tujuan" "$tujuan.RUSAK"
+    err "Zip ROM MASIH rusak setelah dikemas ulang dan TIDAK diunggah. Kirim screenshot ini (disk atau RAM server perlu dicek)"
+    return 1
 }
 
 # Build satu varian: $1 = true (GApps) / false (vanilla), $2 = jumlah job
@@ -1769,7 +1791,7 @@ build_variant() {
     [ "$gms" = true ] && out="${out%.zip}-GApps.zip"
     [ "$gms" = true ] && cek_gapps "$p"
     clean_old_hasil
-    cp "$zip" "$HASIL_DIR/$out"
+    salin_zip "$zip" "$out" || exit 1
     cp $p/boot.img $p/dtbo.img $p/vendor_boot.img $p/recovery.img "$HASIL_DIR"/ 2>/dev/null
     (cd "$HASIL_DIR" && sha256sum "$out" > "$out.sha256")
     ok "Selesai: $out"
