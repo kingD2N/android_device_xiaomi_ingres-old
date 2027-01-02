@@ -1,5 +1,6 @@
 # Sensors
-ro.vendor.sensors.notifier.light_sensors.primary=5,33171089
+# 5 tidak dikenal libssccalapi@2.0.so ingres, hanya mengisi log dengan galat; sensor cahaya depannya 33171089 (TCS3701)
+ro.vendor.sensors.notifier.light_sensors.primary=33171089
 
 # Display
 vendor.display.override_doze_mode=1
